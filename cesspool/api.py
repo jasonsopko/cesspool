@@ -6,6 +6,12 @@ under <out>/api/v1/, written from the index on every build; site.py calls publis
                        {"api": 1, "from": lowest height, "to": highest, "blocks": [...]}. The backfill.
   tip.json             {"api": 1, "height", "hash", "grader_version"} of the highest block
 
+A block object's keys, in order: height, hash, time, grade, grade_label, sewage_share, sewage_tx, gray_tx,
+weight, sewage_by_kind, url, grader_version. sewage_by_kind is {kind id: weight of the block's sewage
+transactions of that kind}, the kinds present only, {} for a block with no sewage. A kind id is the kind's anchor
+in the Field Guide, as in /guide/#runes. A transaction with more than one kind counts under its first, so the
+values add up to the block's sewage weight. unknown is a sewage transaction the guide has no name for.
+
 A file is written only when its content changes, through a temporary file and a rename, so a build after
 one new block writes that block's file, its thousand's file and tip.json, and every other file keeps its
 mtime. Order: each thousand's block files, then its blocks file, then tip.json, then the files of
@@ -35,9 +41,12 @@ def dump(obj):
 def block(b, labels, version, site):
     """The API object for one index summary, keys in the documented order."""
     h = b["h"]
-    return {"height": h, "hash": b["hash"], "time": b["t"], "grade": b["grade"], "grade_label": labels[b["grade"]],
-            "sewage_share": round(b["share"], 6), "sewage_tx": b["sn"], "gray_tx": b["gn"], "weight": b["w"],
-            "url": f"{site}/block/{h}/", "grader_version": version}
+    o = {"height": h, "hash": b["hash"], "time": b["t"], "grade": b["grade"], "grade_label": labels[b["grade"]],
+         "sewage_share": round(b["share"], 6), "sewage_tx": b["sn"], "gray_tx": b["gn"], "weight": b["w"]}
+    if "sbk" in b:
+        o["sewage_by_kind"] = b["sbk"]
+    o["url"], o["grader_version"] = f"{site}/block/{h}/", version
+    return o
 
 
 def read(path):
