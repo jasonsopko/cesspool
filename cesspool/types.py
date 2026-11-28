@@ -59,7 +59,7 @@ TYPES = {
     "olga": {
         "name": "OLGA / Stamps in P2WSH",
         "what": "The Stamps OLGA framing: a length prefix and the `stamp:` tag, then the payload in consecutive P2WSH output hashes.",
-        "how": "Knots refuses the `stamp:` tag with `-rejecttokens`, and its data-carrier count books the framed outputs as data outside OP_RETURN, so either rule alone stops it. Plumb inherits both.",
+        "how": "Knots refuses the `stamp:` tag with `-rejecttokens`, and its data-carrier count books the framed outputs as data outside OP_RETURN, so either rule alone refuses it. Plumb inherits both.",
         "filter": KNOTS, "option": "-rejecttokens",
     },
     "olga-acme": {

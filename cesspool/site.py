@@ -2608,14 +2608,14 @@ def guide_page(idx, tip):
 <p class="small muted">Seen {plural(s["n"], "time")} in {plural(s["blocks"], "block")}, {"with any data a spend of the outputs reveals counted in the spending transaction" if i.get("staged") else size(s["data"]) + " of payload"}. First at <a href="/block/{s["first"]}/">{s["first"]}</a>, latest at <a href="/block/{s["last"]}/">{s["last"]}</a>.</p></div>
 <div><div class="small muted" style="margin-bottom:4px">Refused, measured on every instance</div><div class="tw"><table class="meas">{"".join(measured)}</table></div></div></div></section>''')
     body = f'''<div class="hero"><div class="kicker">Field guide</div><h1>Every shape we have caught</h1>
-<p class="lede">Each kind of spam on the chain since the fork: what it is, how it hides the bytes, and which filter stops it. The refusal rates come from running each policy's code on every instance, so where the label and the measurement disagree, the measurement wins.</p>
+<p class="lede">Each kind of spam on the chain since the fork: what it is, how it hides the bytes, and which filter refuses it. The refusal rates come from running each policy's code on every instance, so where the label and the measurement disagree, the measurement wins.</p>
 <p class="small"><span class="chip n">No filter yet</span> spam no shipped release refuses &nbsp; <span class="chip p">Plumb</span> refused by a Plumb filter or its {DATACARRIER_SIZE["plumb"]}-byte data limit &nbsp;
 <span class="chip k">Knots default</span> refused by stock Knots too &nbsp; <span class="chip a">Allowed</span> gray water inside Plumb&#39;s {DATACARRIER_SIZE["plumb"]}-byte default &nbsp;
 <span class="chip ok">Not spam</span> refused by a filter, but every byte it counts is padding, a commitment or a payment</p>
 <p class="small muted">A filter counts bytes; it cannot say why they are there. Each entry below is held to <a href="/about/#bar">one bar</a>, and where a protocol has defenders, the entry gives their case.</p></div>
 {"".join(secs)}
 <div class="panel"><h3>Found a new shape?</h3><p class="muted" style="margin:0">Plumb takes filter PRs directly. The bar: its own option, tests, numbers from the chain, and a false-positive check against real payments. <a href="{PLUMB_REPO}/blob/29.x-plumb/.github/CONTRIBUTING.md">How to submit a filter</a>.</p></div>'''
-    return page("/guide/", "Field Guide", body, nav="guide", desc="Every kind of Bitcoin spam since the fork, and which filter stops it.", og="/og/site.png", tip=tip)
+    return page("/guide/", "Field Guide", body, nav="guide", desc="Every kind of Bitcoin spam since the fork, and which filter refuses it.", og="/og/site.png", tip=tip)
 
 
 def plumb_release(tag):
@@ -2894,7 +2894,7 @@ def index_page(idx, tip):
 <p class="small muted" style="margin:8px 0 0">Ten or more blocks and not one sewage transaction.</p></div>
 <div class="panel"><div class="kicker">Since the fork</div><p style="margin:0"><b>{size(tall["sd"])}</b> of sewage payload in <b>{n(tall["sn"])}</b> transactions.
 A Plumb node refuses <b>{pct(tall["psw"] / tall["sw"] if tall["sw"] else 0)}</b> of that block space. Stock Knots refuses {pct(tall["ksw"] / tall["sw"] if tall["sw"] else 0)}.</p>
-<p class="small muted" style="margin:8px 0 0"><a href="/guide/">What it is and what stops it &rarr;</a></p>
+<p class="small muted" style="margin:8px 0 0"><a href="/guide/">What it is and what refuses it &rarr;</a></p>
 <p class="small muted" style="margin:4px 0 0"><a href="/monthly/">Month by month, with release dates &rarr;</a></p></div></div>
 {plumb_cta()}'''
     return page("/", "", body, desc="Every Bitcoin block tested for spam: what got mined, who mined it, and which filter would have kept it out.", og="/og/site.png", tip=tip)
