@@ -1591,9 +1591,8 @@ def conf_stricter(prog):
             f"signatures can fall below 51 too, such as a segwit 2-of-17 spending many coins; none did in these "
             f"blocks. In the same blocks cesspool.lol lists {n(g['fake'])} fake multisig "
             f"transactions, and {fake_who}. 51 would refuse {n(g['fake_value'])} of them on its own and nothing "
-            f"else; nothing that is not sewage is refused below {g['nearest']}. It stays as a second check that "
-            "depends on neither the key count nor the file format: a reveal with ten or fewer unused keys in each "
-            f"script and no BPUB header passes both Knots rules. {SITE}/check/#fake-multisig says more."),
+            f"else; nothing that is not sewage is refused below {g['nearest']}. It stays as a second check beside those "
+            f"rules. {SITE}/check/#fake-multisig says more."),
     }
 
 
@@ -1985,7 +1984,7 @@ def fake_multisig_section():
 <p style="max-width:75ch"><b>How bytespersigopstrict refuses it.</b> Knots counts signature checks in a multisig script: one for each key in segwit, four for each key in plain P2SH, and 20 for any multisig over 16 keys. <code>bytespersigopstrict</code> refuses a transaction with fewer weight units than its value for each check. The default is 20. In segwit each signature adds about 72 weight units, so a 2-of-3 P2WSH spend has about 139 weight units for each check and a segwit 2-of-15 about 55. A plain P2SH 15-of-15 has about 110. The fake 1-of-15 spends carry one signature for 15 keys and come in at about 50. At {g["value"]}, Knots refuses {n(g["fake_value"])} of the {n(g["fake"])} and nothing else from those blocks, and nothing that is not sewage is refused below {g["nearest"]}. The other {n(g["fake"] - g["fake_value"])} need a higher value: {n(g["fake_upto55"])} are refused at 52 to 55, and {n(g["fake_over"])} only above that. A value of 55 would add those {n(g["fake_upto55"])}, but it also refuses a segwit 2-of-16 spend of many coins, which 51 lets through.</p>
 <p style="max-width:75ch"><b>What else 51 can refuse.</b> Other multisig with many keys and few signatures can fall below 51 too. On the 29.4.2 release binary it refused a segwit 2-of-17 or 3-of-17 spend of 100 coins and a plain P2SH 2-of-15 spend of one coin to one output. Where the line falls depends on the keys, signatures, coins and outputs. In those blocks 51 refuses nothing but fake 1-of-15.</p>
 <p style="max-width:75ch"><b>Why not maxscriptsize.</b> Transaction pages also offer <code>maxscriptsize=589</code> or <code>590</code> for nearly all of these, since their largest witness is 590 or 591 bytes. Size does not tell a fake key from a real one, so that setting refuses every ordinary multisig spend bigger than the value as well. At {g["mss"]}, in the same blocks, it would have refused {n(g["mss_sewage"])} sewage transactions and {n(g["mss_other"])} that are not sewage: {n(g["mss_babylon"])} spends whose script matches Babylon staking, {n(g["mss_liquid"])} that match the Liquid federation, {n(g["mss_rsk"])} that match RSK&#39;s peg, and {n(mss_rest)} others, nearly all multisig, up to 15-of-15 spends of {n(g["largest"])} bytes. The default of 1,650 fits a 15-of-15 spend, and the files keep it.</p>
-<p style="max-width:75ch"><b>How far it holds.</b> A sender who drops a key or two gets past 51: a 1-of-14 script comes in at about 51.5. Raising the value soon reaches segwit 2-of-15 spends. The unproven-key rule counts the keys nothing signs for, so it holds until a script is down to 10 of them, and the BPUB rule holds as long as the file keeps its header. 51 is the second check behind both: it depends on neither the key count nor the format, so both files set it.</p>'''
+<p style="max-width:75ch"><b>Why both files set it.</b> 51 is a second check beside the unproven-key rule and the BPUB rule.</p>'''
 
 
 def check_page(tip):
