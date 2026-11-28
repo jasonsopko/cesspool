@@ -1254,7 +1254,8 @@ SETTINGS_KNOTS = ("corepolicy=0", "acceptnonstdtxn=0", "rejecttokens=1", "reject
                   "acceptnonstddatacarrier=0", "permitbaredatacarrier=0", "permitbarepubkey=0", "permitbaremultisig=0",
                   "permitephemeral=anchor,-send,-dust", "maxscriptsize=1650", "maxtxlegacysigops=2500",
                   "bytespersigop=20", "bytespersigopstrict=51")
-SETTINGS_PLUMB = ("rejectfakeoutputs=1", "rejectbareenvelopes=1", "rejectfakemultisig=1", "rejecttokenmessages=1", "rejectunverifiedwitness=1")
+SETTINGS_PLUMB = ("rejectfakeoutputs=1", "rejectbareenvelopes=1", "rejectfakemultisig=1", "rejecttokenmessages=1", "rejectunverifiedwitness=1",
+                  "rejectunprovenkeys=1")
 # Plumb switches for rules Knots applies with no switch of its own (since 29.4.3)
 KNOTS_HAS_NO_SWITCH = {"-rejectbareenvelopes", "-rejectfakemultisig"}
 # What a page calls those rules where it means Knots' (the names /check/ and plumbnode.org use)
@@ -1506,6 +1507,13 @@ def vanity_line():
             f"{'grades' if v['changed'] == 1 else 'grade'} differently for it.")
 
 
+# plumb17's -rejectunprovenkeys (Plumb's own, filter/rejectunprovenkeys f66540b267): of the transactions from block lo
+# to hi that spend a multisig script and that cesspool.lol grades clean, how many it counts data in. From the plumb17
+# round's survey of every multisig candidate through MemPoolAccept (reviews-1127/plumb17/logs/uk-facts.txt), as
+# plumb17's notes and filters.json give it.
+UK_FACTS = {"lo": 961640, "hi": 983836, "clean": 234470, "clean_counted": 0}
+
+
 def conf_comment(*paras):
     """Paragraphs as bitcoin.conf comment lines, 72 columns, a bare # between paragraphs."""
     out = []
@@ -1539,8 +1547,17 @@ def conf_stricter(prog):
             f"set elsewhere does not raise it to {DATACARRIER_SIZE['knots']}. {listed} Plumb refuses "
             f"{n(f['plumb_sewage'])} of them, and would relay {n(f['plumb_only42'])} of those at 83. 42 keeps "
             "32-byte commitments such as OpenTimestamps.")
-    u = UW_FACTS
+    u, uk = UW_FACTS, UK_FACTS
     plumb_only = {} if prog == "knots" else {
+        # filters.json at plumb17: its summary, and its count of the clean multisig spends
+        "rejectunprovenkeys": conf_comment(
+            "Plumb's own since plumb17. It adds up the multisig keys each input's script leaves unproven past 7, and "
+            "counts those past 16 in a transaction as data carrier bytes, 33 per key. Plumb before plumb17 does not "
+            "know the option: it logs a warning for this line and starts all the same. "
+            + (f"Of the {n(uk['clean'])} transactions from block {uk['lo']} to {uk['hi']} that spend a multisig script "
+               "and that cesspool.lol grades clean, it counts nothing in any." if uk["clean_counted"] == 0 else
+               f"It counts data in {n(uk['clean_counted'])} of the {n(uk['clean'])} transactions from block {uk['lo']} "
+               f"to {uk['hi']} that spend a multisig script and that cesspool.lol grades clean.")),
         # filters.json at plumb12: the summary, "catches" and "passes" in its own words
         "rejectunverifiedwitness": conf_comment(
             "Plumb's own since plumb12 (plumb#8). It counts the bytes of witness items no verified signature check used, "
@@ -1612,7 +1629,7 @@ def recommended_conf(prog):
         files = ("settings.json and bitcoin_rw.conf in the data directory, where the Knots GUI saves its "
                  "settings, win over this file, as does the command line.")
     else:
-        intro += ("The last five are Plumb's own; the rest match the Knots file, and rejectdeadbranches and "
+        intro += ("The last six are Plumb's own; the rest match the Knots file, and rejectdeadbranches and "
                   "rejectbpub are Knots' own since 29.4.3. Fee, dust, rate-limit, "
                   "package-size, unknown-witness and bare-anchor settings are left alone. A corepolicy=1 set elsewhere "
                   "still changes settings this file does not set, such as the minimum relay fee.")
@@ -1765,7 +1782,7 @@ def lightning_conf(prog):
                  "win over this file, as does the command line.")
     else:
         own = ("Plumb's spam filter settings are written out so that a corepolicy=1 set elsewhere can no longer reset "
-               "them. The comments above some of the defaults say what they refuse that is not spam. The last five "
+               "them. The comments above some of the defaults say what they refuse that is not spam. The last six "
                   "are Plumb's own and rejectdeadbranches and rejectbpub are Knots' own since 29.4.3; the rest match the Knots file. Fee, rate-limit, package-size, unknown-witness and "
                "bare-anchor settings are left alone. A corepolicy=1 set elsewhere still changes settings this file "
                "does not set, such as the minimum relay fee.")
@@ -1869,7 +1886,7 @@ def lightning_note():
 
 def settings_section():
     return f'''<h3 id="settings" style="margin-top:22px">Recommended bitcoin.conf</h3>
-<p class="small" style="max-width:75ch">The usual ways a filter gets turned off are <code>corepolicy=1</code>, a filter switched off, <code>acceptnonstdtxn=1</code>, or a setting changed in the Knots GUI. The Plumb and Knots files write their filter settings out, so a <code>corepolicy=1</code> set elsewhere can no longer reset them (it still changes settings they do not set, such as the minimum relay fee), and set three values stricter than Knots&#39; defaults: <code>datacarriersize=42</code> (Plumb&#39;s own default since plumb7), <code>datacarriercost=2</code> and <code>bytespersigopstrict=51</code>. The comment above each says what it does, and <a href="#fake-multisig">the last section</a> explains the third. If your <code>bitcoin.conf</code> already sets one of these options, or turns one off with a no line such as <code>nodatacarrier=1</code>, change or remove that line rather than adding a second one. Keep any stricter value you set on purpose, such as <code>datacarrier=0</code>. Knots does not know Plumb&#39;s five options, so use the file for the program you run. A node that a Lightning node sends transactions through takes the <a href="#lightning">Lightning</a> file for its program instead.</p>
+<p class="small" style="max-width:75ch">The usual ways a filter gets turned off are <code>corepolicy=1</code>, a filter switched off, <code>acceptnonstdtxn=1</code>, or a setting changed in the Knots GUI. The Plumb and Knots files write their filter settings out, so a <code>corepolicy=1</code> set elsewhere can no longer reset them (it still changes settings they do not set, such as the minimum relay fee), and set three values stricter than Knots&#39; defaults: <code>datacarriersize=42</code> (Plumb&#39;s own default since plumb7), <code>datacarriercost=2</code> and <code>bytespersigopstrict=51</code>. The comment above each says what it does, and <a href="#fake-multisig">the last section</a> explains the third. If your <code>bitcoin.conf</code> already sets one of these options, or turns one off with a no line such as <code>nodatacarrier=1</code>, change or remove that line rather than adding a second one. Keep any stricter value you set on purpose, such as <code>datacarrier=0</code>. Knots does not know Plumb&#39;s six options, so use the file for the program you run. A node that a Lightning node sends transactions through takes the <a href="#lightning">Lightning</a> file for its program instead.</p>
 <div class="tabs" data-group="conf"><button data-pane="conf-plumb" class=on>Plumb</button><button data-pane="conf-knots">Knots</button><button data-pane="conf-knots-aggressive">Knots, aggressive</button><button data-pane="conf-lightning">Lightning</button></div>{conf_pane("plumb", True)}{conf_pane("knots", False)}{conf_pane("knots-aggressive", False)}{lightning_pane()}
 {aggressive_note()}
 {lightning_note()}
