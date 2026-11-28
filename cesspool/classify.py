@@ -555,8 +555,10 @@ def classify(tx, verdict):
         add("bare-multisig", "Bare multisig outputs holding data keys")
 
     # A run's outputs commit to scripts, and a spend of them may reveal data, which is counted in the
-    # spending transaction; the policy code's bytes for the run itself are not payload.
-    data_bytes = v["plumb"]["data"] + v["plumb"]["data_nonstd"] - run_bytes
+    # spending transaction; the policy code's bytes for the run itself are not payload. Nor are the bytes
+    # -rejectunprovenkeys counts ("data_uk", Plumb's own since plumb17): 33 for each unproven multisig key past
+    # its allowance, keys the revealed scripts hold, which the other counts and the unused keys below take in.
+    data_bytes = v["plumb"]["data"] + v["plumb"]["data_nonstd"] - run_bytes - verdict.get("data_uk", 0)
     if not data_reasons:
         # Witness items no signature verified can be a hash preimage or a key the script checks by hash,
         # which pass the bar, and nothing here tells those from bytes a script drops. A transaction
