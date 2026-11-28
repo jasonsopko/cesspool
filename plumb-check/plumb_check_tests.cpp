@@ -13,7 +13,10 @@
 // alone turned off, taken from the full count; "knots#470" for the recount
 // from verified keys, "-rejectunverifiedwitness" for the witness items no
 // verified signature check used, which that recount finds; "knots#525" for
-// the BPUB bytes knots#525 adds to -rejectbpub's count). For a transaction the knots
+// the BPUB bytes knots#525 adds to -rejectbpub's count; "-rejectbpub,-rejectunprovenkeys" for the bytes
+// those two count between them, taken with both turned off at once). Since plumb17 the plumb profile also
+// counts -rejectunprovenkeys' bytes for the whole transaction ("data_uk", and "uk_keys" for the keys it adds
+// up over the inputs), outside the per-input counts, as it does the BPUB bytes. For a transaction the knots
 // or plumb profile relays while the other side sees data in it, "fix" says
 // what a node on that profile could set to refuse it (see Fix below). When
 // Plumb's 42-byte -datacarriersize default changes its reasons, "p83" holds
@@ -97,6 +100,9 @@ struct Profile {
     // tree's, which carries knots#525 since plumb16: the knots profile, and the core profile, whose
     // -corepolicy leaves -rejectbpub on.
     bool bpub_2951;
+    // Whether -rejectunprovenkeys adds up the unproven keys of every input (Plumb's own since plumb17; Knots
+    // 29.5.1 does not have it, and -corepolicy turns it off)
+    bool reject_unproven_keys{::g_reject_unproven_keys};
 };
 
 struct Globals {
@@ -109,6 +115,7 @@ struct Globals {
     bool permit_ln_revoke_leaf{::g_permit_ln_revoke_leaf};
     bool reject_fake_outputs{::g_reject_fake_outputs};
     bool reject_unverified_witness{::g_reject_unverified_witness};
+    bool reject_unproven_keys{::g_reject_unproven_keys};
     unsigned int bytes_per_sigop{::nBytesPerSigOp};
     unsigned int bytes_per_sigop_strict{::nBytesPerSigOpStrict};
 };
@@ -136,6 +143,7 @@ Profile MakeProfile(const std::string& name, const Settings& set, const Globals&
     p.permit_ln_revoke_leaf = args.GetBoolArg("-permitlnrevokeleaf", p.permit_ln_revoke_leaf);
     p.reject_fake_outputs = args.GetBoolArg("-rejectfakeoutputs", p.reject_fake_outputs);
     p.reject_unverified_witness = args.GetBoolArg("-rejectunverifiedwitness", p.reject_unverified_witness);
+    p.reject_unproven_keys = args.GetBoolArg("-rejectunprovenkeys", defaults.reject_unproven_keys);
     p.bytes_per_sigop = args.GetIntArg("-bytespersigop", p.bytes_per_sigop);
     p.bytes_per_sigop_strict = args.GetIntArg("-bytespersigopstrict", p.bytes_per_sigop_strict);
     return p;
@@ -153,6 +161,7 @@ void Activate(const Profile& p)
     ::g_permit_ln_revoke_leaf = p.permit_ln_revoke_leaf;
     ::g_reject_fake_outputs = p.reject_fake_outputs;
     ::g_reject_unverified_witness = p.reject_unverified_witness;
+    ::g_reject_unproven_keys = p.reject_unproven_keys;
     ::nBytesPerSigOp = p.bytes_per_sigop;
     ::nBytesPerSigOpStrict = p.bytes_per_sigop_strict;
 }
@@ -317,7 +326,7 @@ std::pair<size_t, size_t> Count(const Profile& p, const CTransaction& tx, const 
     keys_used = nullptr;
     std::vector<DatacarrierInputCache> input_cache;
     auto dcb{DatacarrierBytes(tx, view, data_outputs, /*verified_keys=*/nullptr, &input_cache)};
-    if (p.verified_key_credit && (::g_reject_fake_multisig || ::g_reject_unverified_witness) && p.opts.datacarrier_fullcount && tx.HasWitness()) {
+    if (p.verified_key_credit && (::g_reject_fake_multisig || ::g_reject_unverified_witness || ::g_reject_unproven_keys) && p.opts.datacarrier_fullcount && tx.HasWitness()) {
         keys_used = scripts.Keys();
         if (keys_used) dcb = DatacarrierBytes(tx, view, data_outputs, keys_used, &input_cache);
     }
@@ -493,15 +502,16 @@ BOOST_AUTO_TEST_CASE(plumb_check)
     // datacarriersize cannot matter here: BIP110 caps OP_RETURN outputs at 83 bytes by consensus.
     // Core has no knots#487 either: -permitlnrevokeleaf=0 keeps the 34 bytes of LND's revocation
     // leaf where Knots 29.5.1 books them. -corepolicy skips the data carrier check, so no verdict moves.
+    // -corepolicy also turns -rejectunprovenkeys off (init.cpp), with Plumb's other filters.
     profiles.push_back(MakeProfile("core", {{"-corepolicy", "1"}, {"-maxtxlegacysigops", "2500"}, {"-permitlnrevokeleaf", "0"}}, defaults, false, true));
     // Stock Knots 29.5.1: it carries the dead-branch, bare-envelope, unproven-key and BPUB rules
     // itself (knots#400, #319, #422, #463) and, since 29.5.1, knots#470's recount from verified
     // keys, which it runs with -datacarrierfullcount and a witness in the transaction as the knots
-    // profile does with the unproven-key rule on. So only Plumb's three own filters are off, and
+    // profile does with the unproven-key rule on. So only Plumb's four own filters are off, and
     // -datacarriersize defaults to 83 where Plumb's is 42. It has neither knots#487 nor #489: LND's
     // revocation leaf refused as non-standard data (-permitlnrevokeleaf=0), and -rejecttokens
     // without the JSON and Omni checks (-rejecttokenmessages=0). Nor has it knots#525: its BPUB count is Knots 29.5.1's.
-    profiles.push_back(MakeProfile("knots", {{"-rejectfakeoutputs", "0"}, {"-rejecttokenmessages", "0"}, {"-rejectunverifiedwitness", "0"}, {"-permitlnrevokeleaf", "0"}, {"-datacarriersize", "83"}}, defaults, true, true));
+    profiles.push_back(MakeProfile("knots", {{"-rejectfakeoutputs", "0"}, {"-rejecttokenmessages", "0"}, {"-rejectunverifiedwitness", "0"}, {"-rejectunprovenkeys", "0"}, {"-permitlnrevokeleaf", "0"}, {"-datacarriersize", "83"}}, defaults, true, true));
     profiles.push_back(MakeProfile("plumb", {}, defaults, true, false));
     // Plumb with Knots' -datacarriersize, to tell what the 42-byte default refuses on its own.
     const Profile plumb83{MakeProfile("plumb", {{"-datacarriersize", "83"}}, defaults, true, false)};
@@ -509,19 +519,27 @@ BOOST_AUTO_TEST_CASE(plumb_check)
     // count. -rejecttokenmessages needs no measurement: its reasons name it. -permitlnrevokeleaf
     // moves the leaf's bytes between the two members and changes no count.
     std::vector<Profile> plumb_without;
-    for (const char* option : {"-rejectfakeoutputs", "-rejectdeadbranches", "-rejectbareenvelopes", "-rejectfakemultisig", "-rejectbpub", "-rejectunverifiedwitness"}) {
+    for (const char* option : {"-rejectfakeoutputs", "-rejectdeadbranches", "-rejectbareenvelopes", "-rejectfakemultisig", "-rejectbpub", "-rejectunverifiedwitness", "-rejectunprovenkeys"}) {
         plumb_without.push_back(MakeProfile(option, {{option, "0"}}, defaults, true, false));
     }
     // And knots#470's recount left out alone, -rejectfakemultisig still on: the bytes Plumb counts
     // from the verified keys beyond what PreChecks counted, which Knots counts too since 29.5.1.
-    // Neither node has a switch for the recount alone, so "fc" names it by its pull request.
-    plumb_without.push_back(MakeProfile("knots#470", {}, defaults, false, false));
+    // Neither node has a switch for the recount alone, so "fc" names it by its pull request. -rejectunprovenkeys reads
+    // the verified keys too, and Knots 29.5.1 does not have it, so the recount is measured with it off on both sides
+    // (uw_uk_off below): the bytes are the ones Knots counts too.
+    plumb_without.push_back(MakeProfile("knots#470", {{"-rejectunprovenkeys", "0"}}, defaults, false, false));
     // And knots#525 left out alone: -rejectbpub counting with Knots 29.5.1's BPUBBytes, so "fc" holds the bytes
     // knots#525 adds, which Knots 29.5.1 does not count, under the pull request's name as for knots#470.
     plumb_without.push_back(MakeProfile("knots#525", {}, defaults, true, true));
+    // And -rejectbpub and -rejectunprovenkeys off together: the bytes the two count between them, which is what
+    // the site shows for them (cesspool/process.py), as one measurement rather than a sum of the two above.
+    plumb_without.push_back(MakeProfile("-rejectbpub,-rejectunprovenkeys", {{"-rejectbpub", "0"}, {"-rejectunprovenkeys", "0"}}, defaults, true, false));
+    // The count knots#470's own bytes are measured from: -rejectunverifiedwitness and -rejectunprovenkeys off, the
+    // recount on. Not a measure of its own, so no "fc" entry.
+    const Profile uw_uk_off{MakeProfile("-rejectunverifiedwitness,-rejectunprovenkeys", {{"-rejectunverifiedwitness", "0"}, {"-rejectunprovenkeys", "0"}}, defaults, true, false)};
     const Profile restore{"", {}, {}, defaults.weight_per_data_byte, defaults.script_size_limit, defaults.reject_dead_branches,
                           defaults.reject_bare_envelopes, defaults.reject_fake_multisig, defaults.reject_bpub, defaults.permit_ln_revoke_leaf,
-                          defaults.reject_fake_outputs, defaults.reject_unverified_witness, defaults.bytes_per_sigop, defaults.bytes_per_sigop_strict, false, false};
+                          defaults.reject_fake_outputs, defaults.reject_unverified_witness, defaults.bytes_per_sigop, defaults.bytes_per_sigop_strict, false, false, defaults.reject_unproven_keys};
     // Signatures and scripts for ScriptRun, sized like the node's defaults.
     ValidationCache validation_cache{DEFAULT_SCRIPT_EXECUTION_CACHE_BYTES, DEFAULT_SIGNATURE_CACHE_BYTES};
 
@@ -583,6 +601,9 @@ BOOST_AUTO_TEST_CASE(plumb_check)
             Count(p, tx, view, data_outputs, scripts, keys);
             UniValue ins{UniValue::VARR}, uw{UniValue::VARR};
             size_t total{0}, uw_total{0};
+            // -rejectunprovenkeys: the unproven keys of each input's script past UNPROVEN_KEYS_PER_SCRIPT, as
+            // policy.cpp's UnprovenKeysPastFloor counts them, then the keys past MAX_UNPROVEN_KEYS_PER_TX
+            size_t uk_keys{0};
             for (size_t n{0}; n < tx.vin.size(); ++n) {
                 const CTxIn& txin{tx.vin[n]};
                 const CTxOut& utxo = view.AccessCoin(txin.prevout).out;
@@ -595,6 +616,12 @@ BOOST_AUTO_TEST_CASE(plumb_check)
                 const auto d = script.DatacarrierBytes(0, &txin.scriptWitness, dead_branches, input_keys, &normal, ::g_reject_bare_envelopes, ::g_reject_fake_multisig, ::g_permit_ln_revoke_leaf);
                 // And, as policy.cpp adds them after the script's count, the witness items no verified signature used
                 const size_t items{input_keys && normal && ::g_reject_unverified_witness ? UnverifiedItems(txin, utxo, *input_keys) : 0};
+                if (::g_reject_unproven_keys && normal && script.size() >= (UNPROVEN_KEYS_PER_SCRIPT + 1) * (CPubKey::COMPRESSED_SIZE + 1)) {
+                    const UnprovenPubkeys c{CountUnprovenPubkeys(script, &txin.scriptWitness, input_keys, ::g_reject_bare_envelopes)};
+                    const size_t st{c.pubkeys > c.provable ? c.pubkeys - c.provable : 0};
+                    const size_t u{input_keys ? std::max(st, c.unverified_keys) : st};
+                    if (u > UNPROVEN_KEYS_PER_SCRIPT) uk_keys += u - UNPROVEN_KEYS_PER_SCRIPT;
+                }
                 ins.push_back(uint64_t(d.first + d.second + items));
                 uw.push_back(uint64_t(items));
                 total += d.first + d.second + items;
@@ -611,6 +638,10 @@ BOOST_AUTO_TEST_CASE(plumb_check)
             // outside the per-script counts (policy.cpp DatacarrierBytes), so it is its own item.
             const size_t bpub{::g_reject_bpub ? BPUBBytes(tx) : 0};
             total += bpub;
+            const size_t uk{uk_keys > MAX_UNPROVEN_KEYS_PER_TX ? (uk_keys - MAX_UNPROVEN_KEYS_PER_TX) * CPubKey::COMPRESSED_SIZE : 0};
+            total += uk;
+            if (uk_keys) row.pushKV("uk_keys", uint64_t(uk_keys));
+            if (uk) row.pushKV("data_uk", uint64_t(uk));
             BOOST_CHECK_EQUAL(total, dcb.first + dcb.second);
             row.pushKV("data_in", ins);
             if (uw_total) row.pushKV("data_uw", uw);
@@ -619,6 +650,15 @@ BOOST_AUTO_TEST_CASE(plumb_check)
             // Bytes each filter is responsible for; a filter that changes nothing is left out.
             UniValue fc{UniValue::VOBJ};
             std::map<std::string, size_t> without_of;
+            size_t uw_uk_off_count{0};
+            {
+                Activate(uw_uk_off);
+                std::vector<std::string> unused;
+                std::pair<size_t, size_t> c;
+                const std::vector<VerifiedKeys>* unused_keys;
+                DatacarrierReasons(uw_uk_off, tx, view, scripts, unused, c, unused_keys);
+                uw_uk_off_count = c.first + c.second;
+            }
             for (const auto& q : plumb_without) {
                 Activate(q);
                 std::vector<std::string> unused;
@@ -628,8 +668,9 @@ BOOST_AUTO_TEST_CASE(plumb_check)
                 without_of[q.name] = without.first + without.second;
                 // Leaving the recount out also leaves out the witness items it finds, so knots#470's own
                 // bytes are measured from the count with -rejectunverifiedwitness off, which keeps the
-                // recount and drops only those items. The two keys then never hold the same bytes.
-                const size_t from{q.name == "knots#470" ? without_of.at("-rejectunverifiedwitness") : total};
+                // recount and drops only those items. The two keys then never hold the same bytes. Both
+                // sides of it have -rejectunprovenkeys off, which reads the verified keys too.
+                const size_t from{q.name == "knots#470" ? uw_uk_off_count : total};
                 const int64_t diff{int64_t(from) - int64_t(without.first + without.second)};
                 if (diff) fc.pushKV(q.name, diff);
             }
