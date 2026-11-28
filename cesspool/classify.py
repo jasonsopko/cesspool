@@ -172,12 +172,34 @@ def olga_tag(tx):
 # Plumb's dust run (knots#389, policy.h): DATA_OUTPUT_DUST_RUN or more distinct P2WSH programs sharing one value
 # of at most DATA_OUTPUT_RUN_MAX_VALUE count as data. 353 since plumb11, 546 before.
 P2WSH_RUN_MIN, P2WSH_RUN_MAX_VALUE = 3, 353
+# And since plumb17 (policy.h DATA_OUTPUT_SMALL_RUN, DATA_OUTPUT_SMALL_MAX_VALUE): SMALL_RUN_MIN or more distinct P2WSH or
+# P2SH scripts paid at most SMALL_RUN_MAX_VALUE each, at any values, count as data. BPUB files are funded this way.
+SMALL_RUN_MIN, SMALL_RUN_MAX_VALUE = 105, 900
 
 
 def p2wsh_programs(tx):
     """(value in sats, program) for each P2WSH output, in output order."""
     return [(round(o["value"] * 1e8), bytes.fromhex(o["scriptPubKey"]["hex"])[2:]) for o in tx["vout"]
             if o["scriptPubKey"].get("type") == "witness_v0_scripthash"]
+
+
+def small_programs(tx):
+    """The distinct programs of the P2WSH and P2SH outputs paid SMALL_RUN_MAX_VALUE sats or less."""
+    out = set()
+    for o in tx["vout"]:
+        spk = o["scriptPubKey"]
+        t = spk.get("type")
+        if t in ("witness_v0_scripthash", "scripthash") and round(o["value"] * 1e8) <= SMALL_RUN_MAX_VALUE:
+            out.add(bytes.fromhex(spk["hex"])[2:] if t == "witness_v0_scripthash" else bytes.fromhex(spk["hex"])[2:22])
+    return out
+
+
+def in_small_run(tx, vout):
+    """True when vout is a P2WSH or P2SH output of SMALL_RUN_MAX_VALUE sats or less in a transaction that pays
+    SMALL_RUN_MIN or more distinct such scripts."""
+    if vout["scriptPubKey"].get("type") not in ("witness_v0_scripthash", "scripthash") or round(vout["value"] * 1e8) > SMALL_RUN_MAX_VALUE:
+        return False
+    return len(small_programs(tx)) >= SMALL_RUN_MIN
 
 
 def untagged_olga(tx):
@@ -219,6 +241,8 @@ def fake_output(tx, idx, vout):
         # P2WSH hash is data in the hash itself.
         if in_p2wsh_run(tx, vout):
             return "p2wsh-run", "Run of dust P2WSH outputs set up for a script reveal"
+        if in_small_run(tx, vout):
+            return "small-output-run", "Run of small P2WSH or P2SH outputs set up for a script reveal"
         return "p2wsh-data", "Data inside P2WSH hashes"
     if t == "witness_v0_keyhash":
         if printable(prog):
@@ -230,6 +254,8 @@ def fake_output(tx, idx, vout):
         if not on_curve(int.from_bytes(prog, "big")):
             return "taproot-offcurve", "Taproot output keys that are not points (data)"
         return "taproot-data", "Data inside taproot output keys"
+    if in_small_run(tx, vout):
+        return "small-output-run", "Run of small P2WSH or P2SH outputs set up for a script reveal"
     return "fake-output", "Data in an output script"
 
 
@@ -535,7 +561,7 @@ def classify(tx, verdict):
         if n and tx["vout"][i]["scriptPubKey"].get("type") != "nulldata":
             t, label = fake_output(tx, i, tx["vout"][i])
             add(t, label)
-            if t == "p2wsh-run":
+            if t in ("p2wsh-run", "small-output-run"):
                 run_bytes += n
     # The part of an input's count that is witness items no verified signature check used
     # (-rejectunverifiedwitness, data_uw) is named apart from what its script holds.

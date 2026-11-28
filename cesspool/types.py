@@ -48,6 +48,14 @@ TYPES = {
         "filter": PLUMB, "option": "-rejectfakeoutputs",
         "prs": [("knots#389", "https://github.com/bitcoinknots/bitcoin/pull/389")],
     },
+    "small-output-run": {
+        "name": "Small P2WSH or P2SH run",
+        "what": "105 or more P2WSH or P2SH outputs of 900 sats or less each, paid to different scripts, which Plumb counts as data since Plumb 17. BPUB files are funded this way: the transaction that reveals the file spends these outputs.",
+        "how": "cesspool counts no payload in these outputs. If a spend of them reveals data, cesspool counts it in the spending transaction. Plumb refuses a transaction with such outputs; Knots counts nothing in them.",
+        "staged": True,
+        "filter": PLUMB, "option": "-rejectfakeoutputs",
+        "prs": [("knots#389", "https://github.com/bitcoinknots/bitcoin/pull/389")],
+    },
     "olga": {
         "name": "OLGA / Stamps in P2WSH",
         "what": "The Stamps OLGA framing: a length prefix and the `stamp:` tag, then the payload in consecutive P2WSH output hashes.",
