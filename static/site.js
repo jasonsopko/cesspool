@@ -960,7 +960,9 @@
 
   function render(out, tx, b, cat, plumb) {
     out.textContent = "";
-    var tier = tx.cb ? "coinbase" : (tx.k || "clean"), types = tx.ty || [], info = types.length ? (cat.types[types[0]] || { name: types[0] }) : null;
+    // a sewage transaction of no known kind is "unknown", as site.py's dissection names it
+    var tier = tx.cb ? "coinbase" : (tx.k || "clean"), types = tx.ty || [], info = types.length ? (cat.types[types[0]] || { name: types[0] })
+      : tier === "sewage" ? { name: "unknown", what: "", how: "" } : null;
     var title, st, sec = el("section", { cls: "dis" + (tier === "gray" ? " gray" : tier === "clean" ? " normal" : tier === "coinbase" ? " coinbase" : "") + (tx.m ? " missed" : "") }), what = [];
     if (tier === "coinbase") {
       title = "Coinbase"; st = [stamp("Block reward", "var(--water)")];
