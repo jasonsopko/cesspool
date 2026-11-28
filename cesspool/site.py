@@ -1514,6 +1514,22 @@ def vanity_line():
 UK_FACTS = {"lo": 961640, "hi": 983836, "clean": 234470, "clean_counted": 0}
 
 
+# Lightning commitments against plumb17's run of small outputs (policy.h DATA_OUTPUT_SMALL_RUN 105,
+# DATA_OUTPUT_SMALL_MAX_VALUE 900): the commitments mined from block lo to hi and the most P2WSH outputs of 900 sat or
+# less any of them has, from the funding rule's round (reviews-1127/bpub-funding/logs/facts.json: ln_commitments,
+# ln_max_small), as plumb17's notes give them.
+LN_RUN_FACTS = {"lo": 961640, "hi": 983835, "commitments": 18875, "most_small": 4}
+
+
+def ln_run_sentence():
+    """What the run of small outputs means for a Lightning commitment, in the words of plumb17's notes."""
+    f = LN_RUN_FACTS
+    return ("A commitment reaches 105 only with more than 100 HTLCs that small open at once, which a channel with an LND "
+            "node can have, since LND accepts 483 from its peer by default; such a commitment is refused. None of the "
+            f"{n(f['commitments'])} commitments mined from block {f['lo']} to {f['hi']} has more than {f['most_small']} "
+            "P2WSH outputs of 900 sat or less.")
+
+
 def conf_comment(*paras):
     """Paragraphs as bitcoin.conf comment lines, 72 columns, a bare # between paragraphs."""
     out = []
@@ -1755,9 +1771,11 @@ def lightning_conf(prog):
             f"different scripts in one transaction. A Lightning commitment never has three: BOLT 2 allows no channel "
             f"dust limit below "
             f"{RUN_MAX_VALUE + 1} sat and BOLT 3 trims balance and HTLC outputs below it, so under "
-            f"{RUN_MAX_VALUE + 1} a commitment has no P2WSH output but its 330-sat anchors, two at most.")
+            f"{RUN_MAX_VALUE + 1} a commitment has no P2WSH output but its 330-sat anchors, two at most. Since plumb17 "
+            "105 or more P2WSH or P2SH outputs of 900 sat or less each, paid to different scripts at any values, count "
+            f"as data too. {ln_run_sentence()}")
     apart = ("apart from the OP_RETURN close and the LND penalty spend noted below" if prog == "knots" else
-             "apart from the OP_RETURN close noted below")
+             "apart from the OP_RETURN close and the commitment with 105 or more P2WSH outputs of 900 sat or less noted below")
     # knots#487: what each program does with the penalty spend of an LND simple taproot channel
     leaf_bytes = 34
     spent = (f"From block {l['lo']} to {l['hi']}, " + (plural(l["ln_taproot_revoke"], "mined transaction") + " spent"
@@ -1881,7 +1899,7 @@ def lightning_pane():
 
 def lightning_note():
     l = LN_FACTS
-    return f'''<p class="small" id="lightning" style="max-width:75ch"><b>The Lightning files are for a node that a Lightning node sends transactions through.</b> Everything a CLN or LND node broadcasts relays with the recommended files, apart from a mutual close that burns a tiny balance into an OP_RETURN over 42 bytes and, on Knots, the penalty spend of an LND simple taproot channel: force closes of anchor channels with their 330-sat anchors, the fee bump that spends an anchor, HTLC-timeout spends, mutual closes. The commitment transaction of a zero-fee commitment channel does not: it is version 3, pays no fee itself beyond a trimmed remainder, and carries one pay-to-anchor output of at most 240 sat, with a child paying for both, and three Knots defaults refuse it. The Lightning files are the recommended files with those three changed, <code>subdustfeepenalty=0</code>, <code>mempooltruc=enforce</code> and <code>permitephemeral=anchor,-send,dust</code>, and the dust fee settings written out at their defaults. What the three lines let through: a version 3 transaction that pays less than the 1 sat/vB relay floor on its own, with at most one pay-to-anchor output under its dust limit, when it arrives with a version 3 child that pays the floor for both. Data in it costs what it costs anywhere else in the file. From block {l["lo"]} to {l["hi"]} nothing mined fits that description. LDK 0.2 and later can open these channels between LDK peers, eclair 0.14 has them as an option that is off by default, and LND 0.21 and CLN 26.06 show no sign of them. Do not raise <code>dustrelayfee</code> or turn on <code>dustdynamic</code> on such a node: anything above the default makes the 330-sat anchors dust, and every anchor force close is refused. Plumb&#39;s <code>rejectfakeoutputs</code> counts three or more distinct P2WSH outputs sharing one value of {RUN_MAX_VALUE} sat or less as data. A commitment never has three: BOLT 2 allows no channel dust limit below {RUN_MAX_VALUE + 1} sat and BOLT 3 trims balance and HTLC outputs below it, so under {RUN_MAX_VALUE + 1} a commitment has no P2WSH output but its 330-sat anchors, two at most. Knots {KNOTS_NAME.split()[-1]} refuses the penalty spend of an LND simple taproot channel: its revocation leaf pushes a 32-byte key and drops it, and Knots counts those 34 bytes as non-standard data. Plumb relays it since plumb9 (knots#487), counting the 34 bytes toward <code>datacarriersize</code>, so one such input fits {DATACARRIER_SIZE["plumb"]}. In those blocks {"no" if not l["ln_taproot_revoke"] else n(l["ln_taproot_revoke"])} mined transaction{"" if l["ln_taproot_revoke"] == 1 else "s"} spent a leaf of that form{", every one of them carrying a JSON token message that Plumb refuses" if l["ln_taproot_revoke"] and l["ln_taproot_revoke_token"] == l["ln_taproot_revoke"] else ""}. The comments above each changed setting say the rest.</p>'''
+    return f'''<p class="small" id="lightning" style="max-width:75ch"><b>The Lightning files are for a node that a Lightning node sends transactions through.</b> Everything a CLN or LND node broadcasts relays with the recommended files, apart from a mutual close that burns a tiny balance into an OP_RETURN over 42 bytes, on Knots the penalty spend of an LND simple taproot channel, and on Plumb a commitment with 105 or more P2WSH outputs of 900 sat or less paid to different scripts: force closes of anchor channels with their 330-sat anchors, the fee bump that spends an anchor, HTLC-timeout spends, mutual closes. The commitment transaction of a zero-fee commitment channel does not: it is version 3, pays no fee itself beyond a trimmed remainder, and carries one pay-to-anchor output of at most 240 sat, with a child paying for both, and three Knots defaults refuse it. The Lightning files are the recommended files with those three changed, <code>subdustfeepenalty=0</code>, <code>mempooltruc=enforce</code> and <code>permitephemeral=anchor,-send,dust</code>, and the dust fee settings written out at their defaults. What the three lines let through: a version 3 transaction that pays less than the 1 sat/vB relay floor on its own, with at most one pay-to-anchor output under its dust limit, when it arrives with a version 3 child that pays the floor for both. Data in it costs what it costs anywhere else in the file. From block {l["lo"]} to {l["hi"]} nothing mined fits that description. LDK 0.2 and later can open these channels between LDK peers, eclair 0.14 has them as an option that is off by default, and LND 0.21 and CLN 26.06 show no sign of them. Do not raise <code>dustrelayfee</code> or turn on <code>dustdynamic</code> on such a node: anything above the default makes the 330-sat anchors dust, and every anchor force close is refused. Plumb&#39;s <code>rejectfakeoutputs</code> counts three or more distinct P2WSH outputs sharing one value of {RUN_MAX_VALUE} sat or less as data. A commitment never has three: BOLT 2 allows no channel dust limit below {RUN_MAX_VALUE + 1} sat and BOLT 3 trims balance and HTLC outputs below it, so under {RUN_MAX_VALUE + 1} a commitment has no P2WSH output but its 330-sat anchors, two at most. Since plumb17 it also counts 105 or more P2WSH or P2SH outputs of 900 sat or less each, paid to different scripts at any values. {ln_run_sentence()} Knots {KNOTS_NAME.split()[-1]} refuses the penalty spend of an LND simple taproot channel: its revocation leaf pushes a 32-byte key and drops it, and Knots counts those 34 bytes as non-standard data. Plumb relays it since plumb9 (knots#487), counting the 34 bytes toward <code>datacarriersize</code>, so one such input fits {DATACARRIER_SIZE["plumb"]}. In those blocks {"no" if not l["ln_taproot_revoke"] else n(l["ln_taproot_revoke"])} mined transaction{"" if l["ln_taproot_revoke"] == 1 else "s"} spent a leaf of that form{", every one of them carrying a JSON token message that Plumb refuses" if l["ln_taproot_revoke"] and l["ln_taproot_revoke_token"] == l["ln_taproot_revoke"] else ""}. The comments above each changed setting say the rest.</p>'''
 
 
 def settings_section():
