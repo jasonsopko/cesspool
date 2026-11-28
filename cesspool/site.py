@@ -1925,7 +1925,7 @@ def settings_section():
 # hides the option row where that Plumb reports it as its own filter instead. The Plumb rows name the
 # switches Plumb reports at startup; "until" drops a row for Plumb from that base on, where the rule is
 # Knots' own, and "from" drops it for a Plumb before that release that does not report it
-# (-rejectunverifiedwitness is new in plumb12).
+# (-rejectunverifiedwitness is new in plumb12, -rejectunprovenkeys in plumb17).
 # std marks the checks acceptnonstdtxn=1 turns off (IsStandardTx, AreInputsStandard, IsWitnessStandard in
 # src/validation.cpp); the data byte limits in ValidateInputs/PreChecks run either way.
 # permitlnrevokeleaf is Plumb's switch over knots#487, from plumb9 on, default 1. It is not a filter, so it gets a
@@ -1966,6 +1966,7 @@ CHECK_SPEC = {
         {"name": "rejectfakemultisig", "label": "fake multisig keys"},
         {"name": "rejecttokenmessages", "label": "token messages", "std": True},
         {"name": "rejectunverifiedwitness", "label": "unverified witness items", "from": {"base": "v29.5.knots20260508", "n": 12}},
+        {"name": "rejectunprovenkeys", "label": "unproven keys across inputs", "from": {"base": "v29.5.1.knots20260508", "n": 17}},
     ],
 }
 
