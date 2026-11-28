@@ -1316,9 +1316,11 @@ SETTINGS_LINK = '<a href="/check/">Settings that keep them out</a>'
 # transaction when it gives a reason, and at datacarriersize=42 also when its fix.knots.dcs is 42 or
 # more; "gain" is the sewage 42 adds for Knots, by the record's primary type (no transaction that is not
 # sewage is added). plumb_only42: the sewage Plumb refuses only for being over 42, its p83 empty, counted
-# on the block records. Fixed, so the files read the same every block.
-CONF_FACTS = {"lo": 961640, "hi": 976619, "txs": 3569710, "sewage": 108535, "knots_sewage": 25786,
-              "knots42_sewage": 107654, "plumb_sewage": 108535, "plumb_only42": 80988,
+# on the block records. Fixed, so the files read the same every block. Counted again with Plumb 17's grades
+# (reviews-1128/cesspool-plumb17 facts/): the 631 runs of small outputs in these blocks that Plumb 17 refuses are sewage
+# now, all of them relayed by Knots at 83 and at 42, so sewage and plumb_sewage grow by 631 and nothing else moves.
+CONF_FACTS = {"lo": 961640, "hi": 976619, "txs": 3569710, "sewage": 109166, "knots_sewage": 25786,
+              "knots42_sewage": 107654, "plumb_sewage": 109166, "plumb_only42": 80988,
               "gain": {"swap-memo": 41780, "opreturn-text": 19791, "opreturn-data": 16728, "stacks": 1458,
                        "babylon": 1158, "token-json": 859, "coredao": 83, "bip47": 11}}
 # The -bytespersigopstrict and -maxscriptsize numbers, same blocks, from tools/sigop_facts.py 961640 976619,
@@ -1328,9 +1330,9 @@ CONF_FACTS = {"lo": 961640, "hi": 976619, "txs": 3569710, "sewage": 108535, "kno
 # 55. other: what 51 refuses that is not sewage; nearest: the smallest value that refuses anything not sewage.
 # knots42_relays: the sewage Knots relays at datacarriersize=42. mss_*: what maxscriptsize=590 refuses that
 # Knots relays, the rest by the script they match; largest: the biggest script or witness among the
-# transactions not listed as sewage.
+# transactions not listed as sewage. With Plumb 17's grades knots42_relays grows by the 631 runs CONF_FACTS names.
 SIGOP_FACTS = {"value": 51, "fake": 700, "fake_knots": 700, "fake_plumb": 700, "fake_value": 675, "fake_upto55": 21, "fake_over": 4,
-               "other": 0, "nearest": 56, "knots42_relays": 881,
+               "other": 0, "nearest": 56, "knots42_relays": 1512,
                "mss": 590, "mss_sewage": 0, "mss_other": 552, "mss_babylon": 386, "mss_liquid": 44, "mss_rsk": 22,
                "largest": 1609}
 # What the defaults refuse that cesspool.lol does not count as sewage, same blocks, counted on the block
@@ -1347,15 +1349,16 @@ LEGIT_FACTS = {"sweeps": 279, "flyover": 5, "liquid": 1}
 # that is not sewage; dust_other: what 0.00005 refuses of that, ln of them Lightning force closes out of the ln_all
 # that file relays, cap of them the transactions the plumb11 regrade moved from sewage to clean (CAP_FACTS; runs
 # of P2WSH outputs at 482 to 546 sat, every one relayed by that file and refused at 0.00005, tools/aggr-changed.py
-# in reviews-1114/cesspool-plumb11), cap_reveal of those with an output a fake multisig reveal spent by block
-# CAP_FACTS hi (dust_other_kinds in the tool's output names the outputs that make the rest dust); fees: what
+# in reviews-1114/cesspool-plumb11) that are still not sewage with Plumb 17's grades, fewer than 105 run outputs each,
+# cap_back the ones Plumb 17 grades sewage again, 105 or more (reviews-1128/cesspool-plumb17 tools/cap-back.py; they
+# move from dust_other to dust_sewage) (dust_other_kinds in the tool's output names the outputs that make the rest dust); fees: what
 # everything this file refuses beyond that file paid, in sats. fake_value: the fake multisig refused at 55, from
 # tools/sigop_facts.py 961640 976619 55, which also finds the one Liquid-layout spend (liquid, under Knots' fee
 # floor at 0.6 sat/vB) and nothing else. dust_exact: the lowest rate that makes a 546-sat P2WSH output dust;
 # p2wsh to p2pkh: the dust threshold at 0.00005.
-AGGR_FACTS = {"dust": "0.00005", "dust_exact": "0.00004964", "value": 55, "sewage": 493, "left": 1,
-              "dust_sewage": 492, "strict_sewage": 0, "run": 1, "cap": 712, "cap_reveal": 709,
-              "other": 3356324, "dust_other": 69886, "ln": 16043,
+AGGR_FACTS = {"dust": "0.00005", "dust_exact": "0.00004964", "value": 55, "sewage": 1124, "left": 1,
+              "dust_sewage": 1123, "strict_sewage": 0, "run": 1, "cap": 81, "cap_back": 631,
+              "other": 3355693, "dust_other": 69255, "ln": 16043,
               "ln_all": 19197, "fees": 72198518, "fake_value": 696, "liquid": 0, "strict_other": 0,
               "p2wsh": 550, "p2tr": 550, "p2wpkh": 490, "p2sh": 900, "p2pkh": 910}
 CONF_NAMES = {"knots": "Bitcoin " + KNOTS_NAME, "plumb": PLUMB_NAME}
@@ -1383,7 +1386,9 @@ VANITY_FACTS = {"lo": 961640, "hi": 980974, "changed": 0}
 # grade it changed, from the plumb11 regrade of blocks lo to hi against the plumb10 grade (compare-states.py and
 # tools/cap-attribute.py, reviews-1114/cesspool-plumb11); sewage_to_clean of them were sewage and grade clean now,
 # reveal of those have an output a fake multisig reveal spent by block hi (tools/reveal-check.py).
-CAP_FACTS = {"lo": 961640, "hi": 982017, "changed": 4018, "sewage_to_clean": 4018, "reveal": 3985}
+# back: of those, the ones Plumb 17 grades sewage again, runs of 105 or more small outputs (reviews-1128/cesspool-plumb17
+# tools/cap-back.py, logs/cap-back.txt)
+CAP_FACTS = {"lo": 961640, "hi": 982017, "changed": 4018, "sewage_to_clean": 4018, "reveal": 3985, "back": 3734}
 
 
 def cap_line():
@@ -1393,12 +1398,14 @@ def cap_line():
     line = (f"From block {c['lo']} to {c['hi']}, {plural(c['changed'], 'transaction')} "
             f"{'grades' if c['changed'] == 1 else 'grade'} differently for it")
     if c["sewage_to_clean"] == c["changed"]:
-        line += (", all of them sewage before and clean now." if c["changed"] > 1 else ", sewage before and clean now.")
+        line += (", all of them sewage before and clean after it." if c["changed"] > 1 else ", sewage before and clean after it.")
     else:
-        line += f", {n(c['sewage_to_clean'])} of them sewage before and clean now."
+        line += f", {n(c['sewage_to_clean'])} of them sewage before and clean after it."
     if c["reveal"]:
         line += (f" {n(c['reveal'])} of them have outputs a fake multisig reveal spent by block {c['hi']}; the data they set up "
                  "is counted in those reveals, which stay sewage.")
+    if c.get("back"):
+        line += f" Plumb 17 grades {n(c['back'])} of them sewage again, as runs of 105 or more small outputs (below)."
     return line
 
 
@@ -1692,10 +1699,10 @@ def aggressive_conf():
             f"blocks this value refuses {n(a['dust_sewage'])} of the {n(a['sewage'])} sewage transactions the "
             f"recommended file relays. It also refuses {n(a['dust_other'])} that are not sewage. {n(a['ln'])} are "
             f"Lightning force closes. {n(a['cap'])} set up runs of three or more distinct P2WSH outputs of one value from 482 "
-            "to 546 sats, "
-            f"and fake multisig reveals spent outputs of {n(a['cap_reveal'])} of them by block {CAP_FACTS['hi']}: "
+            "to 546 sats, fewer than 105 to a transaction: "
             f"cesspool.lol listed them as sewage until Plumb 11, which counts such a run as data only at "
-            f"{RUN_MAX_VALUE} sats or less. A 546-sat P2WSH output is dust from {a['dust_exact']} up. The other "
+            f"{RUN_MAX_VALUE} sats or less. Plumb 17 counts 105 or more such outputs as data, so the {n(a['cap_back'])} "
+            f"longer runs are sewage again. A 546-sat P2WSH output is dust from {a['dust_exact']} up. The other "
             f"{n(a['dust_other'] - a['ln'] - a['cap'])} create small outputs, most often 546 sats to a taproot "
             "address or 294 to a P2WPKH one. A wallet that sends through this node has a payment or change output "
             "that small refused the same way."),
