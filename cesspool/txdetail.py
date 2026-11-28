@@ -65,6 +65,18 @@ def spend(vin, ptype):
     return ptype or "unknown"
 
 
+# The site names -rejectbpub and -rejectunprovenkeys as one, by the bytes the two count between them, which plumb-check
+# measures with both turned off at once (fc BPUB_GROUP). The records keep that measure in place of plumb-check's
+# measures of each alone and of what knots#525 adds to -rejectbpub.
+BPUB_GROUP = "-rejectbpub,-rejectunprovenkeys"
+GROUPED = ("-rejectbpub", "knots#525", "-rejectunprovenkeys")
+
+
+def site_fc(row):
+    """plumb-check's "fc" as the records keep it: BPUB_GROUP for the rules in GROUPED."""
+    return {k: v for k, v in ((row or {}).get("fc") or {}).items() if k not in GROUPED}
+
+
 def tx_record(t, row, c, known=None):
     """The page's view of one transaction. `row` is the plumb-check row, `c` classify's findings,
     `known` the protocol classify.known recognized."""
@@ -127,8 +139,8 @@ def tx_record(t, row, c, known=None):
         dc = {k: [row["v"][k]["data"], row["v"][k]["data_nonstd"]] for k in ("knots", "plumb")}
         if any(sum(x) for x in dc.values()):
             rec["dc"] = dc
-        if row.get("fc"):
-            rec["fc"] = row["fc"]
+        if site_fc(row):
+            rec["fc"] = site_fc(row)
         # Settings whose value would refuse it, per software that relays it (plumb-check "fix").
         if row.get("fix"):
             rec["fx"] = row["fix"]

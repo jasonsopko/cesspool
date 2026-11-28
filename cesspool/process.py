@@ -92,7 +92,7 @@ def process_block(b, rows):
                          "data": c["data_bytes"], "missed": c["missed"], "w": t["weight"], "vsize": t["vsize"], "size": t["size"],
                          "fee": fee, "v": {k: c["reasons"][k]["reasons"] for k in ("core", "knots", "plumb")},
                          "dc": {k: [c["reasons"][k]["data"], c["reasons"][k]["data_nonstd"]] for k in ("core", "knots", "plumb")},
-                         "fc": row.get("fc", {}), "fix": row.get("fix", {}),
+                         "fc": txdetail.site_fc(row), "fix": row.get("fix", {}),
                          **({"p83": row["p83"]} if "p83" in row else {}),
                          **({"data_bpub": row["data_bpub"]} if "data_bpub" in row else {}),
                          **({"kp": k} if k else {}), **d})

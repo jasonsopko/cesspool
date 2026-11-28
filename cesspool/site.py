@@ -1,7 +1,7 @@
 """Render cesspool.lol as static files from the block records."""
 import collections, datetime, functools, gzip, hashlib, html, json, math, os, re, shutil, subprocess, tempfile, textwrap, time, traceback
 
-from . import address, api, classify, found, miner
+from . import address, api, classify, found, miner, txdetail
 from .types import TYPES, info, KNOTS, PLUMB, NONE, ALLOWED, NOT_SPAM, KNOWN, DATACARRIER
 
 HOME = os.environ.get("CESSPOOL_HOME", os.path.expanduser("~/.cesspool"))
@@ -548,7 +548,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None):
 '''
 
 
-ASSET_V = "43"
+ASSET_V = "44"
 
 
 def write(out, rel, text):
@@ -655,6 +655,23 @@ def ahead_sentence(fc, also):
                     f'<code>{esc(o)}</code> count {n(b)} B more here.' for o, link, b in ahead(fc))
 
 
+def group_bytes(fc):
+    """The bytes -rejectbpub and -rejectunprovenkeys count between them (BPUB_GROUP), 0 when none."""
+    return max(fc.get(BPUB_GROUP, 0), 0)
+
+
+def group_name():
+    """How a by-line names the two rules of BPUB_GROUP."""
+    return (f'<code>-rejectbpub</code>{source_link("-rejectbpub")}, which {esc(PLUMB_NAME)} carries with '
+            f'<a href="{esc(KNOTS_525[1])}">{esc(KNOTS_525[0])}</a>, and Plumb&#39;s own <code>-rejectunprovenkeys</code>')
+
+
+def group_sentence(fc):
+    """The by-line's sentence for the BPUB_GROUP bytes, when there are any."""
+    b = group_bytes(fc)
+    return f"{group_name()} count {n(b)} B here between them." if b else ""
+
+
 def knots_source(fc, o):
     """The source link of Knots' rule o, with knots#470 beside knots#422 where the recount counted bytes."""
     if o == "-rejectfakemultisig" and fc.get(RECOUNT):
@@ -711,7 +728,11 @@ def refuse_with(k, name, s, counted):
     own = plumb_own(s, [r for r in s["v"]["plumb"] if classify.DATA_REASONS.match(r)]) if k == "knots" and s["v"]["plumb"] else []
     names = [own_name(o) for o in own] + ([f"<code>{esc(o)}</code> with {link}" for o, link, _ in ahead(s.get("fc") or {})]
                                          if k == "knots" and s["v"]["plumb"] else [])
-    does = f" {esc(PLUMB_NAME)}&#39;s {', '.join(names)} {'do' if len(names) > 1 else 'does'}." if names else ""
+    # the two rules of BPUB_GROUP count as two for the verb
+    group = k == "knots" and bool(s["v"]["plumb"]) and group_bytes(s.get("fc") or {}) > 0
+    if group:
+        names.append(f'<code>-rejectbpub</code> with <a href="{esc(KNOTS_525[1])}">{esc(KNOTS_525[0])}</a> and <code>-rejectunprovenkeys</code>')
+    does = f" {esc(PLUMB_NAME)}&#39;s {', '.join(names)} {'do' if len(names) + group > 1 else 'does'}." if names else ""
     return (f'<div class="by">No <code>datacarriersize</code>, no <code>maxscriptsize</code> of {MIN_USEFUL_SCRIPT_LIMIT} or more, no '
             f'<code>bytespersigopstrict</code> up to {MAX_USEFUL_SIGOP_STRICT} and no '
             f'<code>dustrelayfee</code> up to {feerate_conf(MAX_DUST_RATE)} refuses it.{does}</div>')
@@ -721,8 +742,8 @@ def refusal_names(s, data_rs):
     """What a Plumb refusal rests on, as plumb_by names it and refused_by counts it: whether Plumb's 42-byte
     -datacarriersize default changes its reasons ("p83": Plumb's reasons at Knots' 83), and whether that default alone
     is named (no other data reason left); else Plumb's own filters (plumb_own), Knots' measured rules (knots_measured),
-    the KNOTS_AHEAD pull requests that add bytes (ahead) and the bytes Plumb's filters count together when no one of
-    them changes the count alone."""
+    the KNOTS_AHEAD pull requests that add bytes (ahead), whether -rejectbpub and -rejectunprovenkeys count bytes between
+    them ("group", BPUB_GROUP), and the bytes Plumb's filters count together when no one of them changes the count alone."""
     fc = s.get("fc") or {}
     dc = s.get("dc") or {}
     by42 = "p83" in s
@@ -730,20 +751,22 @@ def refusal_names(s, data_rs):
         data_rs = [r for r in data_rs if r != "txn-datacarrier-exceeded"]
     added = sum(dc.get("plumb", [0, 0])) - sum(dc.get("knots", [0, 0]))
     return {"by42": by42, "only42": by42 and not data_rs, "data_rs": data_rs, "own": plumb_own(s, data_rs),
-            "knots": knots_measured(s), "ahead": [pr for pr in KNOTS_AHEAD if fc.get(pr, 0) > 0],
+            "knots": knots_measured(s), "ahead": [pr for pr in KNOTS_AHEAD if fc.get(pr, 0) > 0], "group": group_bytes(fc) > 0,
             # Two filters covering the same bytes: neither changes the count alone, together they do.
-            "together": added if added > 0 and not (set(fc) & PLUMB_OWN) and not ahead(fc) else 0}
+            "together": added if added > 0 and not (set(fc) & PLUMB_OWN) and not ahead(fc) and not group_bytes(fc) else 0}
 
 
 def refused_by(s):
     """The rules a Plumb refusal's by-line names (refusal_names), as keys: each option, each KNOTS_AHEAD pull request,
-    "datacarriersize" for Plumb's 42-byte default, "together" for Plumb's filters together. Where the by-line names no
+    BPUB_GROUP for -rejectbpub and -rejectunprovenkeys, "datacarriersize" for Plumb's 42-byte default, "together" for
+    Plumb's filters together. Where the by-line names no
     rule ("Knots' rules refuse it", or the reasons Knots does not give), "reason " and the option behind each data reason
     of the verdict (RULES, as the verdict's list of reasons names it); "none" if even those name no option."""
     r = refusal_names(s, [x for x in s["v"]["plumb"] if classify.DATA_REASONS.match(x)])
     if r["only42"]:
         return ["datacarriersize"]
-    keys = (["datacarriersize"] if r["by42"] else []) + r["own"] + r["knots"] + r["ahead"] + (["together"] if r["together"] else [])
+    keys = ((["datacarriersize"] if r["by42"] else []) + r["own"] + r["knots"] + r["ahead"] + ([BPUB_GROUP] if r["group"] else [])
+            + (["together"] if r["together"] else []))
     return keys or [f"reason {o}" for o in sorted({RULES[x][1] for x in r["data_rs"] if x in RULES and RULES[x][1]})] or ["none"]
 
 
@@ -771,8 +794,9 @@ def plumb_by(s, data_rs):
               for o in rn["knots"]]
     krules = f'Knots&#39; rules refuse it: {"; ".join(kparts)}.' if kparts else "Knots&#39; rules refuse it."
     also = f" It is also over {size42}; Knots&#39; is {DATACARRIER_SIZE['knots']}." if by42 else ""
-    # a pull request Plumb carries ahead of Knots (KNOTS_AHEAD) gets its own sentence
-    ah = ahead_sentence(fc, knots_refuses or bool(parts))
+    # a pull request Plumb carries ahead of Knots (KNOTS_AHEAD) gets its own sentence, and so do -rejectbpub and
+    # -rejectunprovenkeys (BPUB_GROUP)
+    ah = " ".join(x for x in (ahead_sentence(fc, knots_refuses or bool(parts)), group_sentence(fc)) if x)
     ah = f" {ah}" if ah else ""
     if parts:
         if knots_refuses:
@@ -1133,7 +1157,8 @@ def tx_catalog():
     return {"plumb": PLUMB_NAME, "verdicts": VERDICT_NAMES, "rules": RULES, "sources": {**KNOTS_SOURCE, **FILTER_SOURCE},
             "plumb_options": sorted(PLUMB_OPTIONS), "plumb_own": sorted(PLUMB_OWN), "knots_rules": list(KNOTS_RULES),
             "knots_no_switch": sorted(KNOTS_HAS_NO_SWITCH), "knots_rule_names": KNOTS_RULE_NAMES, "recount": [RECOUNT, RECOUNT_URL],
-            "knots_source": KNOTS_SOURCE, "knots_ahead": KNOTS_AHEAD, "knots_name": KNOTS_NAME, "dcsize": DATACARRIER_SIZE, "types": types,
+            "knots_source": KNOTS_SOURCE, "knots_ahead": KNOTS_AHEAD, "bpub_group": [BPUB_GROUP, *KNOTS_525],
+            "knots_name": KNOTS_NAME, "dcsize": DATACARRIER_SIZE, "types": types,
             "limits": {"dcsize": DATACARRIER_SIZE, "mss": MAXSCRIPTSIZE_DEFAULT, "dust": DUSTRELAYFEE_DEFAULT,
                        "mss_floor": MIN_USEFUL_SCRIPT_LIMIT, "dust_max": MAX_DUST_RATE,
                        "bpss": BYTESPERSIGOPSTRICT_DEFAULT, "bpss_max": MAX_USEFUL_SIGOP_STRICT},
@@ -1253,8 +1278,15 @@ KNOTS_SOURCE = {"-rejectdeadbranches": ("knots#400", "https://github.com/bitcoin
 # Pull requests Plumb carries that change one of Knots' rules and that the Knots release named here does not have, with
 # the rule they change. The engine measures each on its own under its name in fc (fc "knots#525": what knots#525 adds
 # to -rejectbpub's count), and the Knots column counts without it, so those bytes are Plumb's alone: knots_bytes leaves
-# them out of Knots' rule. Drop an entry when the Knots release named here takes the pull request in.
-KNOTS_AHEAD = {"knots#525": ("-rejectbpub", "https://github.com/bitcoinknots/bitcoin/pull/525")}
+# them out of Knots' rule. Drop an entry when the Knots release named here takes the pull request in. None at the moment:
+# knots#525, which Plumb carries since plumb16, goes with BPUB_GROUP.
+KNOTS_AHEAD = {}
+# -rejectbpub and -rejectunprovenkeys go by one name on every page, with the bytes the two count between them, which
+# plumb-check measures with both turned off at once (fc BPUB_GROUP, as txdetail.site_fc keeps it). -rejectbpub is Knots'
+# rule, which Plumb carries with knots#525 (Knots 29.5.1 does not have it); -rejectunprovenkeys is Plumb's own since
+# plumb17.
+BPUB_GROUP = txdetail.BPUB_GROUP
+KNOTS_525 = ("knots#525", "https://github.com/bitcoinknots/bitcoin/pull/525")
 
 
 def load_filters():
@@ -2224,6 +2256,10 @@ def rule_row(k):
     if k == "datacarriersize":
         return (f'<code>datacarriersize={DATACARRIER_SIZE["plumb"]}</code>',
                 f'{esc(PLUMB_NAME)}&#39;s default; Knots&#39; is {DATACARRIER_SIZE["knots"]}')
+    if k == BPUB_GROUP:
+        return ('<code>-rejectbpub</code> and <code>-rejectunprovenkeys</code>',
+                f'Knots&#39; <code>-rejectbpub</code>{source_link("-rejectbpub")}, which {esc(PLUMB_NAME)} carries with '
+                f'<a href="{esc(KNOTS_525[1])}">{esc(KNOTS_525[0])}</a>, and Plumb&#39;s own <code>-rejectunprovenkeys</code>, counted together')
     if k in KNOTS_AHEAD:
         opt, url = KNOTS_AHEAD[k]
         return f'<code>{esc(opt)}</code> with <a href="{esc(url)}">{esc(k)}</a>', f'{esc(PLUMB_NAME)}&#39;s; {esc(KNOTS_NAME)} does not have it'
@@ -2261,7 +2297,7 @@ def rules_section(blocks):
 <p style="max-width:75ch">{lead} at its defaults, and {esc(KNOTS_NAME)} relays {n(pk)} of those at its defaults.
 These are transactions that were mined, so the counts say what each policy refuses, not what any node turned away when they were sent.</p>
 <div class="tw"><table class="mo-tbl mo-rules"><tr><th>Rule</th><th class="on-wide">Whose</th><th class="r"><span class="on-wide">Refusals that name it</span><span class="on-narrow">Refusals</span></th><th class="r"><span class="on-wide">{esc(KNOTS_NAME)} relays of those</span><span class="on-narrow">Knots relays</span></th></tr>{rows}</table></div>
-<p class="small muted" style="margin-top:8px">A transaction counts under every rule its page names, {adds}. A rule that counts bytes is named when it changes the count on its own. Rows marked by its reason hold transactions whose page names no single rule, counted under the option behind each data reason {esc(PLUMB_NAME)}&#39;s verdict gives.</p>'''
+<p class="small muted" style="margin-top:8px">A transaction counts under every rule its page names, {adds}. A rule that counts bytes is named when it changes the count on its own, but <code>-rejectbpub</code> and <code>-rejectunprovenkeys</code> are named together, by the bytes they count between them. Rows marked by its reason hold transactions whose page names no single rule, counted under the option behind each data reason {esc(PLUMB_NAME)}&#39;s verdict gives.</p>'''
 
 
 def monthly_page(idx, tip):
@@ -2671,7 +2707,7 @@ def about_page(idx, tip):
 <div class="prose">
 <h2>Verdicts come from the shipped code</h2>
 <p>Each transaction, with the coins it spends, goes through the policy checks of {PLUMB_VERSION}: <code>IsStandardTx</code>, <code>AreInputsStandard</code>, the data-carrier count, <code>IsWitnessStandard</code> and the sigop limits, once with each software's default policy: stock {KNOTS_NAME} (Plumb's three own filters off, <code>permitlnrevokeleaf=0</code>, <code>datacarriersize</code> at Knots' {DATACARRIER_SIZE["knots"]}, and BPUB files counted with {KNOTS_NAME}'s own <code>BPUBBytes</code>, copied into the engine, since Plumb carries knots#525 and {KNOTS_NAME} does not) and Plumb (<code>datacarriersize</code> at {DATACARRIER_SIZE["plumb"]}, its default since plumb7). For both the engine also runs the policy script check, as the node does, and counts the multisig keys again, crediting only those a signature verified against (knots#470, in Plumb since plumb9 and in Knots since 29.5.1). For Plumb it also counts the witness items no verified signature check used, past 42 bytes an input (plumb#8), which {KNOTS_NAME} does not count. Bitcoin Core is not compared: it does not accept block {FORK} or any block after it, so no Core node has these blocks. Nothing here reimplements a filter, so this page and a Plumb node cannot disagree about a transaction.</p>
-<p>Each refusal on a block or transaction page names the rule it comes from and the option behind it. Plumb's count is also taken with each of six data-counting rules turned off alone, and once with knots#470's recount from verified keys left out, against the count with <code>-rejectunverifiedwitness</code> off so that the two never claim the same bytes, and once with BPUB files counted as {KNOTS_NAME} counts them, which gives the bytes knots#525 adds. So the bytes a rule is responsible for come from the code too (the seventh, <code>-rejecttokenmessages</code>, names itself in its reason), and a refusal that rests on Knots' own rules says so. So does one that rests on Plumb's {DATACARRIER_SIZE["plumb"]}-byte limit: the count is taken again with the limit at Knots' {DATACARRIER_SIZE["knots"]}.</p>
+<p>Each refusal on a block or transaction page names the rule it comes from and the option behind it. The pages use Plumb's count taken again with each of five data-counting rules turned off alone, once with <code>-rejectbpub</code> and <code>-rejectunprovenkeys</code> turned off together, and once with knots#470's recount from verified keys left out, against the count with <code>-rejectunverifiedwitness</code> off so that the two never claim the same bytes. So the bytes a rule is responsible for come from the code too (the eighth, <code>-rejecttokenmessages</code>, names itself in its reason), and a refusal that rests on Knots' own rules says so. <code>-rejectbpub</code>, which Plumb carries with knots#525, and Plumb's own <code>-rejectunprovenkeys</code> are named together, by the bytes they count between them. So does one that rests on Plumb's {DATACARRIER_SIZE["plumb"]}-byte limit: the count is taken again with the limit at Knots' {DATACARRIER_SIZE["knots"]}.</p>
 <p>Where Knots or Plumb relays a transaction shown here, the engine also tries four settings one at a time and keeps the value that would refuse it: the largest <code>datacarriersize</code>; the largest <code>maxscriptsize</code> of {MIN_USEFUL_SCRIPT_LIMIT} or more, the size of the largest push a script may hold, since a limit below that starts refusing ordinary multisig witnesses (a 3-of-5 P2WSH witness is about 395 bytes); the smallest <code>bytespersigopstrict</code> up to {MAX_USEFUL_SIGOP_STRICT}, since above that it starts refusing segwit 2-of-15 spends (a 2-of-15 P2WSH input has about 55 weight units for each of its 15 signature checks; multisig with many keys and few signatures can be refused lower); and the smallest <code>dustrelayfee</code> up to {feerate_conf(MAX_DUST_RATE)} (100 sat/vB, where a P2TR output under 11,000 sat is already dust; higher rates were not tried). Each value comes from rerunning the same checks with only that setting changed. A setting that refuses the transaction at no value in its range is left out, and a verdict that offers none names the four that were tried.</p>
 <p>Not modeled: fee floors, mempool limits, replacement rules and address reuse. Those depend on the mempool at the time, not on what the transaction carries.</p>
 <h2>Grades</h2>

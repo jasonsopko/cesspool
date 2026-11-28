@@ -671,6 +671,28 @@
       box.appendChild(text(" count " + num(x[3]) + " B more here."));
     });
   }
+  // The bytes -rejectbpub and -rejectunprovenkeys count between them (site.py group_bytes, cat.bpub_group), and how a
+  // by-line names the two (group_name) and says what they count (group_sentence)
+  function groupBytes(cat, fc) {
+    var g = cat.bpub_group;
+    return g && fc[g[0]] > 0 ? fc[g[0]] : 0;
+  }
+  function groupName(cat, box) {
+    var g = cat.bpub_group;
+    box.appendChild(el("code", { text: "-rejectbpub" }));
+    var s = sourceLink(cat, "-rejectbpub"); if (s) box.appendChild(s);
+    box.appendChild(text(", which " + cat.plumb + " carries with "));
+    box.appendChild(el("a", { href: g[2], text: g[1] }));
+    box.appendChild(text(", and Plumb's own "));
+    box.appendChild(el("code", { text: "-rejectunprovenkeys" }));
+  }
+  function groupSentence(cat, fc, box) {
+    var b = groupBytes(cat, fc);
+    if (!b) return;
+    box.appendChild(text(" "));
+    groupName(cat, box);
+    box.appendChild(text(" count " + num(b) + " B here between them."));
+  }
   // The source link of Knots' rule o, with knots#470 beside knots#422 where the recount counted bytes
   // (site.py knots_source).
   function knotsSource(cat, fc, o) {
@@ -752,19 +774,27 @@
     var plumbAll = (tx.x && tx.x.plumb) || [], plumbRs = plumbAll.filter(function (r) { return DATA_REASON.test(r); });
     var own = k === "knots" && plumbAll.length ? plumbOwn(cat, tx, plumbRs) : [];
     var ah = k === "knots" && plumbAll.length ? ahead(cat, tx.fc || {}) : [];
+    // the two rules of cat.bpub_group count as two for the verb (site.py refuse_with)
+    var group = k === "knots" && plumbAll.length && groupBytes(cat, tx.fc || {}) > 0;
     box.appendChild(text("No ")); box.appendChild(el("code", { text: "datacarriersize" }));
     box.appendChild(text(", no ")); box.appendChild(el("code", { text: "maxscriptsize" }));
     box.appendChild(text(" of " + lim.mss_floor + " or more, no ")); box.appendChild(el("code", { text: "bytespersigopstrict" }));
     box.appendChild(text(" up to " + lim.bpss_max + " and no ")); box.appendChild(el("code", { text: "dustrelayfee" }));
     box.appendChild(text(" up to " + conf(lim.dust_max) + " refuses it."));
-    if (own.length || ah.length) {
+    if (own.length || ah.length || group) {
       box.appendChild(text(" " + cat.plumb + "'s "));
       own.forEach(function (o, i) { if (i) box.appendChild(text(", ")); box.appendChild(ownName(cat, o)); });
       ah.forEach(function (x, i) {
         if (own.length || i) box.appendChild(text(", "));
         box.appendChild(el("code", { text: x[0] })); box.appendChild(text(" with ")); box.appendChild(el("a", { href: x[2], text: x[1] }));
       });
-      box.appendChild(text(own.length + ah.length > 1 ? " do." : " does."));
+      if (group) {
+        if (own.length || ah.length) box.appendChild(text(", "));
+        var g = cat.bpub_group;
+        box.appendChild(el("code", { text: "-rejectbpub" })); box.appendChild(text(" with ")); box.appendChild(el("a", { href: g[2], text: g[1] }));
+        box.appendChild(text(" and ")); box.appendChild(el("code", { text: "-rejectunprovenkeys" }));
+      }
+      box.appendChild(text(own.length + ah.length + (group ? 2 : 0) > 1 ? " do." : " does."));
     }
     return box;
   }
@@ -804,7 +834,7 @@
     });
     // Two filters covering the same bytes: neither changes the count alone, together they do.
     var ownMeasured = Object.keys(fc).some(function (o) { return (cat.plumb_own || []).indexOf(o) >= 0; });
-    if (added > 0 && !ownMeasured && !ahead(cat, fc).length) parts.push(document.createTextNode("its filters together count " + num(added) + " B that Knots does not"));
+    if (added > 0 && !ownMeasured && !ahead(cat, fc).length && !groupBytes(cat, fc)) parts.push(document.createTextNode("its filters together count " + num(added) + " B that Knots does not"));
     var box = el("div", { cls: "by" }), knotsRefuses = knots.some(function (r) { return DATA_REASON.test(r); });
     // Knots' own rules, with the bytes each one counts where the engine measured them
     var krules = function (b) {
@@ -820,19 +850,19 @@
       if (ks.length) b.appendChild(document.createTextNode("."));
     };
     if (!parts.length) {
-      if (knotsRefuses) { krules(box); aheadSentences(cat, fc, true, box); box.appendChild(document.createTextNode(" None of Plumb's own filters is needed here.")); also(box); return box; }
-      if (ahead(cat, fc).length) { box.appendChild(text(cat.knots_name + " relays it.")); aheadSentences(cat, fc, false, box); also(box); return box; }
+      if (knotsRefuses) { krules(box); aheadSentences(cat, fc, true, box); groupSentence(cat, fc, box); box.appendChild(document.createTextNode(" None of Plumb's own filters is needed here.")); also(box); return box; }
+      if (ahead(cat, fc).length || groupBytes(cat, fc)) { box.appendChild(text(cat.knots_name + " relays it.")); aheadSentences(cat, fc, false, box); groupSentence(cat, fc, box); also(box); return box; }
       box.appendChild(document.createTextNode("Knots relays it; the refusal comes from rules Knots does not have: "));
       dataRs.filter(function (r) { return knots.indexOf(r) < 0; }).forEach(function (r, i) { if (i) box.appendChild(document.createTextNode(", ")); box.appendChild(el("code", { text: r })); });
       box.appendChild(document.createTextNode("."));
       also(box);
       return box;
     }
-    if (knotsRefuses) { krules(box); aheadSentences(cat, fc, true, box); box.appendChild(document.createTextNode(" Plumb's own filters add: ")); }
+    if (knotsRefuses) { krules(box); aheadSentences(cat, fc, true, box); groupSentence(cat, fc, box); box.appendChild(document.createTextNode(" Plumb's own filters add: ")); }
     else box.appendChild(document.createTextNode("Refused by Plumb's own filters: "));
     parts.forEach(function (p, i) { if (i) box.appendChild(document.createTextNode("; ")); box.appendChild(p); });
     box.appendChild(document.createTextNode("."));
-    if (!knotsRefuses) aheadSentences(cat, fc, true, box);
+    if (!knotsRefuses) { aheadSentences(cat, fc, true, box); groupSentence(cat, fc, box); }
     also(box);
     return box;
   }
