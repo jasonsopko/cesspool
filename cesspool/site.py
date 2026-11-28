@@ -16,8 +16,8 @@ SITE = "https://cesspool.lol"
 PLUMB_REPO = "https://github.com/plumb-node/plumb"
 PLUMB_RELEASE = "https://github.com/plumb-node/plumb/releases/latest"
 INSTALLER = "https://github.com/jasonsopko/knots-datum-node"
-PLUMB_TAG = "v29.5.1.knots20260508.plumb16"
-PLUMB_NAME = "Plumb 16"
+PLUMB_TAG = "v29.5.1.knots20260508.plumb17"
+PLUMB_NAME = "Plumb 17"
 PLUMB_VERSION = f"{PLUMB_NAME} ({PLUMB_TAG})"  # the release the verdicts come from, as a page names it
 KNOTS_NAME = "Knots 29.5.1"
 DATACARRIER_SIZE = {"knots": 83, "plumb": 42}  # each one's default -datacarriersize; Plumb went back to 42 in plumb7
@@ -1506,6 +1506,24 @@ def p16_line():
             "transaction&#39;s verdict, count or grade changes.")
 
 
+# Plumb 17 (plumb17) adds two rules: -rejectfakeoutputs (knots#389, filter/rejectfakeoutputs f7db28dbf5) also counts
+# DATA_OUTPUT_SMALL_RUN (105) or more distinct P2WSH or P2SH scripts paid DATA_OUTPUT_SMALL_MAX_VALUE (900) sat or less
+# each, and -rejectunprovenkeys (Plumb's own, filter/rejectunprovenkeys f66540b267) adds up the multisig keys each
+# input's script leaves unproven past 7 and counts those past 16 as data. The plumb17 regrade of blocks lo to hi with an
+# engine built from its tag, against the plumb16 grade (tools/engine-ab2.py and tools/records-ab.py,
+# reviews-1128/cesspool-plumb17): runs transactions with such outputs (classify small-output-run) go from clean to
+# sewage, in run_blocks blocks; Plumb counts more bytes in more transactions it refused already, with their tier and
+# type the same; no other transaction's verdict, count or grade changes.
+P17_FACTS = {"lo": 961640, "hi": 983969, "runs": 4953, "run_blocks": 2452, "more": 5217}
+
+
+def p17_line():
+    p = P17_FACTS
+    return (f"Graded again from block {p['lo']} to {p['hi']}, {plural(p['runs'], 'transaction')} paying such runs of outputs go "
+            f"from clean to sewage, in {plural(p['run_blocks'], 'block')}, and Plumb counts more data in {n(p['more'])} "
+            "transactions it refused already. No other transaction&#39;s verdict, data count or grade changes.")
+
+
 def vanity_line():
     v = VANITY_FACTS
     if not v["changed"]:
@@ -2749,7 +2767,7 @@ def about_page(idx, tip):
 <p class="lede">Every block since the fork at height {FORK}, every transaction in it, run through the Knots and Plumb policy checks.</p></div>
 <div class="prose">
 <h2>Verdicts come from the shipped code</h2>
-<p>Each transaction, with the coins it spends, goes through the policy checks of {PLUMB_VERSION}: <code>IsStandardTx</code>, <code>AreInputsStandard</code>, the data-carrier count, <code>IsWitnessStandard</code> and the sigop limits, once with each software's default policy: stock {KNOTS_NAME} (Plumb's three own filters off, <code>permitlnrevokeleaf=0</code>, <code>datacarriersize</code> at Knots' {DATACARRIER_SIZE["knots"]}, and BPUB files counted with {KNOTS_NAME}'s own <code>BPUBBytes</code>, copied into the engine, since Plumb carries knots#525 and {KNOTS_NAME} does not) and Plumb (<code>datacarriersize</code> at {DATACARRIER_SIZE["plumb"]}, its default since plumb7). For both the engine also runs the policy script check, as the node does, and counts the multisig keys again, crediting only those a signature verified against (knots#470, in Plumb since plumb9 and in Knots since 29.5.1). For Plumb it also counts the witness items no verified signature check used, past 42 bytes an input (plumb#8), which {KNOTS_NAME} does not count. Bitcoin Core is not compared: it does not accept block {FORK} or any block after it, so no Core node has these blocks. Nothing here reimplements a filter, so this page and a Plumb node cannot disagree about a transaction.</p>
+<p>Each transaction, with the coins it spends, goes through the policy checks of {PLUMB_VERSION}: <code>IsStandardTx</code>, <code>AreInputsStandard</code>, the data-carrier count, <code>IsWitnessStandard</code> and the sigop limits, once with each software's default policy: stock {KNOTS_NAME} (Plumb's four own filters off, <code>permitlnrevokeleaf=0</code>, <code>datacarriersize</code> at Knots' {DATACARRIER_SIZE["knots"]}, and BPUB files counted with {KNOTS_NAME}'s own <code>BPUBBytes</code>, copied into the engine, since Plumb carries knots#525 and {KNOTS_NAME} does not) and Plumb (<code>datacarriersize</code> at {DATACARRIER_SIZE["plumb"]}, its default since plumb7). For both the engine also runs the policy script check, as the node does, and counts the multisig keys again, crediting only those a signature verified against (knots#470, in Plumb since plumb9 and in Knots since 29.5.1). For Plumb it also counts the witness items no verified signature check used, past 42 bytes an input (plumb#8), which {KNOTS_NAME} does not count. Bitcoin Core is not compared: it does not accept block {FORK} or any block after it, so no Core node has these blocks. Nothing here reimplements a filter, so this page and a Plumb node cannot disagree about a transaction.</p>
 <p>Each refusal on a block or transaction page names the rule it comes from and the option behind it. The pages use Plumb's count taken again with each of five data-counting rules turned off alone, once with <code>-rejectbpub</code> and <code>-rejectunprovenkeys</code> turned off together, and once with knots#470's recount from verified keys left out, against the count with <code>-rejectunverifiedwitness</code> off so that the two never claim the same bytes. So the bytes a rule is responsible for come from the code too (the eighth, <code>-rejecttokenmessages</code>, names itself in its reason), and a refusal that rests on Knots' own rules says so. <code>-rejectbpub</code>, which Plumb carries with knots#525, and Plumb's own <code>-rejectunprovenkeys</code> are named together, by the bytes they count between them. So does one that rests on Plumb's {DATACARRIER_SIZE["plumb"]}-byte limit: the count is taken again with the limit at Knots' {DATACARRIER_SIZE["knots"]}.</p>
 <p>Where Knots or Plumb relays a transaction shown here, the engine also tries four settings one at a time and keeps the value that would refuse it: the largest <code>datacarriersize</code>; the largest <code>maxscriptsize</code> of {MIN_USEFUL_SCRIPT_LIMIT} or more, the size of the largest push a script may hold, since a limit below that starts refusing ordinary multisig witnesses (a 3-of-5 P2WSH witness is about 395 bytes); the smallest <code>bytespersigopstrict</code> up to {MAX_USEFUL_SIGOP_STRICT}, since above that it starts refusing segwit 2-of-15 spends (a 2-of-15 P2WSH input has about 55 weight units for each of its 15 signature checks; multisig with many keys and few signatures can be refused lower); and the smallest <code>dustrelayfee</code> up to {feerate_conf(MAX_DUST_RATE)} (100 sat/vB, where a P2TR output under 11,000 sat is already dust; higher rates were not tried). Each value comes from rerunning the same checks with only that setting changed. A setting that refuses the transaction at no value in its range is left out, and a verdict that offers none names the four that were tried.</p>
 <p>Not modeled: fee floors, mempool limits, replacement rules and address reuse. Those depend on the mempool at the time, not on what the transaction carries.</p>
@@ -2781,6 +2799,7 @@ def about_page(idx, tip):
 <p>Knots 29.5.1 takes in knots#470, which Plumb has carried since plumb9: a key in a witness script counts as proven only when a signature in the spend verified against it, so a signature check that never runs proves nothing. The Knots column counts those keys too now. {k2951_line()}</p>
 <p>Plumb 15 fixes a bug that Plumb 12, 13 and 14 have: they treat a verified signature as a proven key when a witness script pushes one the size of a key, so its bytes go uncounted. Plumb 15 credits keys only, as Knots does. No filter or default changes. {p15_line()}</p>
 <p>Plumb 16 carries knots#525: the BPUB rule, <code>-rejectbpub</code>, reads BPUB multisigs anywhere in a witness script, not only in a script that is one multisig and nothing else. Knots 29.5.1 does not have it, so the Knots column counts BPUB files as Knots 29.5.1 does. No default changes. {p16_line()}</p>
+<p>Plumb 17 adds two rules. <code>-rejectfakeoutputs</code> (knots#389) now also counts 105 or more P2WSH or P2SH outputs of 900 sat or less each, paid to different scripts, as data, which is how BPUB files are funded. A transaction Plumb refuses for them is sewage, like any other it refuses for data, but cesspool counts no payload in those outputs: the transaction that reveals the file spends them, and its data is counted there. <code>-rejectunprovenkeys</code>, a filter of Plumb&#39;s own, adds up the multisig keys each input&#39;s script leaves unproven past 7 and counts those past 16 in a transaction as data. {p17_line()}</p>
 <p>One kind stays sewage on purpose. A <a href="/guide/#liquid-emergency">Liquid-layout emergency spend</a> ({n(tn("liquid-emergency"))}) is very likely Liquid's own recovery, but every Liquid deposit tweaks the federation keys, so the layout cannot prove that the keys Plumb counts are real, and anyone could copy it.</p>
 <p>Protocols with defenders that do not pass have their case in the <a href="/guide/">field guide</a>, next to the reason they fail: inscriptions, Runes, JSON token messages, Stamps, Counterparty, Omni, BIP47 notifications, swap memos, and the tags Babylon, Core DAO and Stacks add. Babylon and Core DAO move real bitcoin to ordinary scripts, and that part passes; the tag beside it is a record for another chain.</p>
 <h2 id="known">How protocols are recognized</h2>
