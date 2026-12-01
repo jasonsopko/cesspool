@@ -563,7 +563,7 @@
       if (!rows.length) return;
       // The transactions, newest first, PAGE at a time.
       var t = el("table");
-      t.appendChild(el("tr", {}, el("th", { text: "Block" }), el("th", { text: "Time" }), el("th", { text: "This address" }), el("th", { text: "Type" }), el("th", { text: "Transaction" })));
+      t.appendChild(el("tr", {}, el("th", { text: "Block" }), el("th", { text: "Time" }), el("th", { text: "This address" }), el("th", { text: "Kind" }), el("th", { text: "Transaction" })));
       var shown = 0, more = el("button", { cls: "btn ghost", text: "" });
       function page() {
         rows.slice(shown, shown + PAGE).forEach(function (x) {

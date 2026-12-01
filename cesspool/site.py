@@ -556,7 +556,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None):
 '''
 
 
-ASSET_V = "44"
+ASSET_V = "45"
 
 
 def write(out, rel, text):
@@ -2815,7 +2815,7 @@ def about_page(idx, tip):
 <div class="tw"><table><tr><th>Protocol, matched by</th><th class="r">Since the fork</th><th class="r">Gray</th><th class="r">Sewage</th></tr>{krows}</table></div>
 <p class="small muted">Gray and Sewage count the matches the site lists under that grade. A match listed as sewage carried something the bar does not pass, such as a runestone beside it, or wrote bytes and paid nobody; the Liquid-layout emergency spend above is the one exception.</p>
 <h2>What we never show</h2>
-<p>The payload. No images, no text, no file names. A spam transaction gets its type, its size and where the bytes sit. Displaying the contents is the service the spammer paid for.</p>
+<p>The payload. No images, no text, no file names. A spam transaction gets its kind, its size and where the bytes sit. Displaying the contents is the service the spammer paid for.</p>
 <h2>Who mined it</h2>
 <p>Pools are named from the coinbase tag and payout addresses against Kilombino's pools-v2 list, with the same rules as <a href="https://reorg.watch">reorg.watch</a>. {esc(DATUM_NOTE)} Miners and pools can find their own blocks by payout address, pool name or coinbase tag on <a href="/found/">Your Blocks</a>.</p>
 <h2>Data</h2><p>One Plumb node's REST interface, checked every 2 seconds. Blocks replaced in a reorg are reprocessed.
