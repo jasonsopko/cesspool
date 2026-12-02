@@ -459,7 +459,6 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="mc"><ci
 LIQUID = {"pristine": ("#8fe6ff", "#c8f4ff"), "tainted": ("#6e9a9c", "#97b7b4"),
           "foul": ("#8a7a48", "#a8986a"), "raw": ("#6b4f1d", "#8c6b30")}
 SLUDGE = "#5a3f12"
-GRAYW = "#8b989c"
 # The heaviest block the rules allow while the reduced-data rules (BIP110) are active, which is every block
 # since the fork: the jar's capacity, and what the block page's "% full" is measured against. The limit is
 # 4,000,000 again once they expire (mainnet RdtsExpiryTime, 2027-09-01), so this needs another look then.
@@ -467,16 +466,17 @@ BLOCK_MAX_W = 800_000
 
 
 def cube(b, w=128):
-    """An isometric sample jar filled to how full the block really is: clean water blue, gray
-    water over it, sewage brown on top, each layer its true share of the block's weight. A block
-    5% full shows 5% of liquid, however that splits; only a nonzero sewage layer is kept visible
-    as a sliver, so it never disappears entirely."""
+    """An isometric sample jar filled to how full the block is, its weight over BLOCK_MAX_W, in two
+    layers: sewage brown at the bottom, everything else above it in the liquid color of the block's
+    grade. Gray water counts with the rest; the block page's map and legend show it. Each layer is
+    as deep as its share of BLOCK_MAX_W, except that a sewage layer under 0.8% of the jar is drawn
+    0.8% deep so it stays visible, or as deep as the jar is full when that is less. The lid has the
+    grade's lid color, or the brown one when the sewage layer is the deeper of the two as drawn."""
     fill = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)
     brown = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)
-    gray = min(fill - brown, (b.get("gw") or 0) / BLOCK_MAX_W)
     if b.get("sn") and 0 < brown < 0.008:      # sewage always shows, however thin
         brown = min(fill, 0.008)
-    blue = max(0.0, fill - brown - gray)
+    blue = fill - brown
 
     def band(lo, hi, color, op):
         y0, y1 = 74 * lo, 74 * hi
@@ -488,14 +488,12 @@ def cube(b, w=128):
         '<polygon points="8,30 64,54 64,128 8,104" fill="var(--panel2)" stroke="var(--line)" stroke-width="1"/>',
         '<polygon points="64,54 120,30 120,104 64,128" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>',
     ]
-    if blue > 0:
-        parts.append(band(0, blue, LIQUID["pristine"][0], 0.9))
-    if gray > 0:
-        parts.append(band(blue, blue + gray, GRAYW, 0.9))
     if brown > 0:
-        parts.append(band(blue + gray, fill, SLUDGE, 0.95))
+        parts.append(band(0, brown, SLUDGE, 0.95))
+    if blue > 0:
+        parts.append(band(brown, fill, LIQUID[b["grade"]][0], 0.9))
     if fill > 0.003:
-        topc = "#8c6b30" if brown > 0 else ("#a9b5b9" if gray > 0 else LIQUID["pristine"][1])
+        topc = "#8c6b30" if brown >= blue else LIQUID[b["grade"]][1]   # the deeper layer's color
         y = 74 * fill
         parts.append(f'<polygon points="8,{104 - y} 64,{128 - y} 120,{104 - y} 64,{80 - y}" fill="{topc}" opacity=".95"/>')
     parts += [
