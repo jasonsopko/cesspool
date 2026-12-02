@@ -1097,7 +1097,9 @@
     out.appendChild(sec);
   }
 
-  // Block map: squarified treemap of every transaction, sized by vsize.
+  // Block map: squarified treemap of every transaction, sized by vsize. An entry of data.map is
+  // [vsize, fee, tier, index into data.spam or -1]; they stand in block order from the block's second
+  // transaction on, and the coinbase's entry comes last, with -2 for the index.
   var canvas = document.getElementById("map");
   var src = document.getElementById("mapdata");
   if (!canvas || !src) return;
@@ -1176,7 +1178,8 @@
     if (!h) { tip.style.display = "none"; return; }
     var t = h.q[0].t, s = t[3] >= 0 ? data.spam[t[3]] : null;
     var rate = t[0] ? (t[1] / t[0]).toFixed(1) : "0";
-    var html = "<b>" + (s ? esc(s.n) : "Payment") + "</b><br>" + t[0].toLocaleString() + " vB &middot; " + rate + " sat/vB";
+    var cbase = t[3] === -2;   // the coinbase: named, and with no fee rate, since it pays no fee
+    var html = "<b>" + (s ? esc(s.n) : cbase ? "Coinbase" : "Payment") + "</b><br>" + t[0].toLocaleString() + " vB" + (cbase ? "" : " &middot; " + rate + " sat/vB");
     if (s) html += (s.d ? "<br>" + s.d.toLocaleString() + " bytes of payload" : "") + (s.m ? "<br><span style=\"color:var(--miss)\">" + esc(data.pn) + " relays this</span>" : "");
     html += "<br><span style=\"opacity:.7\">Click for the details</span>";
     tip.innerHTML = html;
@@ -1190,7 +1193,7 @@
   canvas.addEventListener("click", function (ev) {
     var h = hit(ev);
     if (!h) return;
-    location.href = "/tx/?" + data.h + ":" + (h.q[0].i + 1);
+    location.href = "/tx/?" + data.h + ":" + (h.q[0].t[3] === -2 ? 0 : h.q[0].i + 1);   // the coinbase is transaction 0
   });
   draw();
   var rt;

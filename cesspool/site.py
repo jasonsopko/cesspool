@@ -588,7 +588,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None):
 '''
 
 
-ASSET_V = "45"
+ASSET_V = "46"
 
 
 def write(out, rel, text):
@@ -1004,6 +1004,19 @@ def gray_table(gray):
 <div class="tw"><table><tr><th>Kind</th><th>Transaction</th><th class="r">Data bytes</th><th class="r">vB</th><th class="r">Fee sat</th></tr>{"".join(rows)}</table></div>{more}</details>'''
 
 
+HEADER_BYTES = 164   # a block's header since the fork (FORK), so in every block graded here; it was 80 before
+
+
+def coinbase_vsize(rec):
+    """The coinbase's virtual size, from the block record's own numbers. A block's weight is four times
+    its header and the count of its transactions (a varint), plus the weight of every transaction. So
+    what is left of rec["w"] after the header, the count and the other transactions (rec["txw"]) is the
+    coinbase's weight, and its virtual size is a quarter of that, rounded up. The block's transaction
+    file has the same figure as the node gave it (its "cb" record, "vs")."""
+    count = 1 if rec["ntx"] < 253 else 3 if rec["ntx"] <= 0xFFFF else 5
+    return (rec["w"] - rec["txw"] - 4 * (HEADER_BYTES + count) + 3) // 4
+
+
 def block_page(rec, s, prev_h, next_h, tip):
     label, cls = GRADE[s["grade"]]
     sew = [x for x in rec["spam"] if x["tier"] == "sewage"]
@@ -1012,7 +1025,11 @@ def block_page(rec, s, prev_h, next_h, tip):
     mw = sum(x["w"] for x in sew if x["missed"])                      # the sewage Plumb lets through
     pay_w = rec["w"] - rec["gray"]["w"] - rec["sewage"]["w"]           # payments, plus the coinbase that pays them
     bw = rec["w"] or 1                                                 # the legend's shares are of the block's own weight
-    mapdata = {"h": rec["h"], "pn": PLUMB_NAME, "map": rec["map"], "spam": [{"id": x["txid"][:16], "n": info(x["types"][0])["name"] if x["types"] else "Data",
+    # The map's entries are [virtual size, fee, tier, index into "spam" or -1], one for each transaction after the
+    # coinbase, in block order (the record keeps them so). The coinbase gets its entry here, last: tier 0, drawn as
+    # a payment, which is where the legend counts it, with -2 in place of the index so the page can name it.
+    mapdata = {"h": rec["h"], "pn": PLUMB_NAME, "map": rec["map"] + [[coinbase_vsize(rec), 0, 0, -2]],
+               "spam": [{"id": x["txid"][:16], "n": info(x["types"][0])["name"] if x["types"] else "Data",
                                              "d": x["data"], "m": 1 if x["missed"] else 0} for x in rec["spam"]]}
     pool = rec["pool"]
     dtm = who(rec) != pool
