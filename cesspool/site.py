@@ -996,6 +996,7 @@ def block_page(rec, s, prev_h, next_h, tip):
     sew.sort(key=lambda x: (-x["missed"], -x["data"]))
     mw = sum(x["w"] for x in sew if x["missed"])                      # the sewage Plumb lets through
     pay_w = rec["w"] - rec["gray"]["w"] - rec["sewage"]["w"]           # payments, plus the coinbase that pays them
+    bw = rec["w"] or 1                                                 # the legend's shares are of the block's own weight
     mapdata = {"h": rec["h"], "pn": PLUMB_NAME, "map": rec["map"], "spam": [{"id": x["txid"][:16], "n": info(x["types"][0])["name"] if x["types"] else "Data",
                                              "d": x["data"], "m": 1 if x["missed"] else 0} for x in rec["spam"]]}
     pool = rec["pool"]
@@ -1036,8 +1037,8 @@ def block_page(rec, s, prev_h, next_h, tip):
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">{nav}<button class="copy" data-copy="{esc(share_text)} {SITE}/block/{rec["h"]}/">Copy share link</button></div></div>
 <div class="stampbox">{stamp(s["grade"])}</div></div>
 <div class="mapbox"><canvas id="map" aria-label="Map of every transaction in the block, sized by virtual size"></canvas><div class="tip"></div></div>
-<div class="legend"><span><i style="background:var(--water);opacity:.55"></i>Payment {pct(pay_w / BLOCK_MAX_W)}</span><span><i style="background:var(--gray)"></i>Gray water (small note) {pct(rec["gray"]["w"] / BLOCK_MAX_W)}</span>
-<span><i style="background:var(--sewage)"></i>Sewage {pct((rec["sewage"]["w"] - mw) / BLOCK_MAX_W)}</span><span><i style="border:2px solid var(--miss)"></i>Sewage {PLUMB_NAME} misses {pct(mw / BLOCK_MAX_W)}</span></div>
+<div class="legend"><span><i style="background:var(--water);opacity:.55"></i>Payment {pct(pay_w / bw)}</span><span><i style="background:var(--gray)"></i>Gray water (small note) {pct(rec["gray"]["w"] / bw)}</span>
+<span><i style="background:var(--sewage)"></i>Sewage {pct((rec["sewage"]["w"] - mw) / bw)}</span><span><i style="border:2px solid var(--miss)"></i>Sewage {PLUMB_NAME} misses {pct(mw / bw)}</span></div>
 <script type="application/json" id="mapdata">{json.dumps(mapdata, separators=(",", ":"))}</script>
 '''
     body += coinbase_payouts(rec)
