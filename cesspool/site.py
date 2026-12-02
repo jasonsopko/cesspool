@@ -456,9 +456,11 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="mc"><ci
         + "".join(f'<line x1="8" y1="{y}" x2="56" y2="{y}"/>' for y in range(14, 54, 7))
         + '</g><path d="M24 50 q8 6 16 0" fill="none" stroke="var(--water)" stroke-width="3" stroke-linecap="round"/></svg>')
 
+# By grade: a liquid color and a lid color. cube() draws the pristine liquid color, for everything in the jar that
+# is not sewage, and the lid in the lid color of the block's grade. The other three liquid colors are not drawn.
 LIQUID = {"pristine": ("#8fe6ff", "#c8f4ff"), "tainted": ("#6e9a9c", "#97b7b4"),
           "foul": ("#8a7a48", "#a8986a"), "raw": ("#6b4f1d", "#8c6b30")}
-SLUDGE = "#5a3f12"
+SLUDGE = "#5a3f12"   # the sewage layer
 # The heaviest block the rules allow while the reduced-data rules (BIP110) are active, which is every block
 # since the fork: the jar's capacity, and what the block page's "% full" is measured against. The limit is
 # 4,000,000 again once they expire (mainnet RdtsExpiryTime, 2027-09-01), so this needs another look then.
@@ -466,16 +468,18 @@ BLOCK_MAX_W = 800_000
 
 
 def cube(b, w=128):
-    """An isometric sample jar filled to how full the block is, its weight over BLOCK_MAX_W, in two
-    layers: sewage brown at the bottom, everything else above it in the liquid color of the block's
-    grade. Gray water counts with the rest; the block page's map and legend show it. Each layer is
-    as deep as its share of BLOCK_MAX_W, except that a sewage layer under 0.8% of the jar is drawn
-    0.8% deep so it stays visible, or as deep as the jar is full when that is less. The lid has the
-    grade's lid color, or the brown one when the sewage layer is the deeper of the two as drawn."""
+    """An isometric sample jar, filled to how full the block is: its weight over BLOCK_MAX_W, at
+    most 1. Two layers in fixed colors, whatever the grade: everything that is not sewage in the
+    clean blue at the bottom (gray water is part of it; the block page's map and legend show it),
+    and the sewage in brown floating on it, up to the fill. The sewage layer is as deep as the
+    sewage's weight over BLOCK_MAX_W, at most the fill, and the blue is the rest of the fill: each
+    layer is as deep as it weighs. Nothing is drawn deeper so that it shows: a sewage layer too
+    thin to see stays that thin, and the lid says the block has sewage. The lid, drawn when the
+    jar is more than 0.3% full, has the lid color of the block's grade: the surface is the one
+    place the grade shows. A pristine jar whose blue is at least 18 of the jar's 74 units deep
+    gets a shine."""
     fill = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)
-    brown = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)
-    if b.get("sn") and 0 < brown < 0.008:      # sewage always shows, however thin
-        brown = min(fill, 0.008)
+    brown = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)   # as deep as the sewage weighs, with no floor
     blue = fill - brown
 
     def band(lo, hi, color, op):
@@ -488,12 +492,12 @@ def cube(b, w=128):
         '<polygon points="8,30 64,54 64,128 8,104" fill="var(--panel2)" stroke="var(--line)" stroke-width="1"/>',
         '<polygon points="64,54 120,30 120,104 64,128" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>',
     ]
-    if brown > 0:
-        parts.append(band(0, brown, SLUDGE, 0.95))
     if blue > 0:
-        parts.append(band(brown, fill, LIQUID[b["grade"]][0], 0.9))
+        parts.append(band(0, blue, LIQUID["pristine"][0], 0.9))    # everything that is not sewage
+    if brown > 0:
+        parts.append(band(blue, fill, SLUDGE, 0.95))               # the sewage, on top of it
     if fill > 0.003:
-        topc = "#8c6b30" if brown >= blue else LIQUID[b["grade"]][1]   # the deeper layer's color
+        topc = LIQUID[b["grade"]][1]                               # the surface: the grade
         y = 74 * fill
         parts.append(f'<polygon points="8,{104 - y} 64,{128 - y} 120,{104 - y} 64,{80 - y}" fill="{topc}" opacity=".95"/>')
     parts += [
