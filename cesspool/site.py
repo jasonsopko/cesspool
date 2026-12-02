@@ -513,10 +513,10 @@ def cube(b, w=128):
 
 def cube_link(b):
     label, cls = GRADE[b["grade"]]
-    impure = (b.get("gw") or 0) + (b.get("sw") or 0)     # everything that is not a payment, in weight
     return (f'<a class="cube" href="/block/{b["h"]}/">{cube(b)}<div class="h">{b["h"]}</div>'
             f'<div class="p">{esc(short_who(b))}</div><div class="g {cls}">{label}'
-            f'{" " + pct(impure / BLOCK_MAX_W) if impure else ""}</div></a>')
+            f'{" " + pct(b["share"]) if b["sn"] else ""}</div>'
+            f'<div class="p">{pct((b.get("w") or 0) / BLOCK_MAX_W)} full</div></a>')   # how full the block is
 
 
 def stamp(g, small=False):
