@@ -521,6 +521,17 @@ def cube_link(b):
             f'<div class="p">{pct((b.get("w") or 0) / BLOCK_MAX_W)} full</div></a>')   # how full the block is
 
 
+JAR_KEY = ("Each jar is as full as its block. Blue is everything that is not sewage, brown the sewage floating on it, "
+           "each as deep as it weighs. The surface takes the grade&#39;s color.")
+
+
+def jar_strip(blocks):
+    """A strip of jars and, under it, the line that says how to read one. The line's top margin keeps it
+    clear of the strip's scrollbar in a browser that draws one."""
+    return (f'<div class="strip">{"".join(cube_link(b) for b in blocks)}</div>'
+            f'<p class="small muted" style="margin:4px 0 16px">{JAR_KEY}</p>')
+
+
 def stamp(g, small=False):
     label, cls = GRADE[g]
     return f'<span class="stamp{" sm" if small else ""} {cls}">{label}</span>'
@@ -2622,7 +2633,7 @@ The gateway&#39;s node chooses the transactions, normally the miner&#39;s own, s
 {share_note}
 {gateways}
 <h2>Since the fork</h2>{weekly_chart(allb, everything, name)}
-<div class="strip">{"".join(cube_link(b) for b in recent)}</div>
+{jar_strip(recent)}
 <div class="grid2"><div><h3>Worst blocks</h3><div class="tw"><table><tr><th>Block</th><th>Time</th><th>Grade</th><th class="r">Share</th><th class="r">Txs</th><th class="r">Payload</th></tr>{wrows or '<tr><td colspan="6" class="muted">None.</td></tr>'}</table></div></div>
 <div><h3>What it mined</h3><div class="tw"><table><tr><th>Kind</th><th class="r">Txs</th><th>Filter</th></tr>{trows or '<tr><td colspan="3" class="muted">Nothing.</td></tr>'}</table></div></div></div>
 {payout_table(allb, base, fstate)}{past_part}{operator}{plumb_cta() if cur["sn"] else ""}'''
@@ -2809,6 +2820,7 @@ def about_page(idx, tip):
 <li>{stamp("foul", True)} sewage from 1% to 10%.</li>
 <li>{stamp("raw", True)} sewage over 10%.</li></ul>
 <p>Sewage is any transaction a Plumb node refuses because it carries data, plus known spam shapes that get past Plumb's filters. Those are marked in red as Plumb misses, so the gaps are on the page. The refusals that pass the bar below are not sewage.</p>
+<p><b>The jar.</b> A block's jar is filled to the block's weight out of {n(BLOCK_MAX_W)}, the weight limit in force. The brown layer on top is the sewage and the blue under it is everything else, each as deep as it weighs. The surface takes the grade's color.</p>
 <h2 id="pools">Pool grades</h2>
 <p>A pool&#39;s grade comes from the share of its block space that is sewage: the weight of the sewage in its blocks divided by the weight of every block it mined, pristine blocks included. A pristine block adds its weight and no sewage. Take a pool with three blocks, two pristine blocks of 200 kWU each and one block of 600 kWU carrying 300 kWU of sewage. Its share is 300 / (200 + 200 + 600) = 30%.</p>
 <p>Blocks count by their weight, not one vote each, so the share says how much of what the pool put on the chain is sewage. One vote each would give the same pool (0% + 0% + 50%) / 3 = 16.7%, and would let a pool lower its number by mining empty blocks, which put nothing on the chain. Counted by weight, an empty block barely moves the share, since it weighs almost nothing.</p>
@@ -2902,7 +2914,7 @@ def blocks_page(idx, tip):
                    f'<td class="r num">{n(idx[h]["sn"]) if idx[h]["sn"] else ""}</td><td class="r num">{n(idx[h]["gn"])}</td><td class="r num">{n(idx[h]["ntx"])}</td></tr>' for h in hs)
     body = f'''<div class="hero"><div class="kicker">Blocks</div><h1>The last two days of samples</h1>
 <p class="lede">Every block has a page. Use the box at the top to jump to any height since {FORK}, or <a href="/found/">find the blocks you mined</a> by payout address, pool name or coinbase tag.</p></div>
-<div class="strip">{"".join(cube_link(idx[h]) for h in hs[:16])}</div>
+{jar_strip(idx[h] for h in hs[:16])}
 <div class="tw"><table><tr><th>Block</th><th>Time</th><th>Pool</th><th>Grade</th><th class="r">Sewage</th><th class="r">Sewage txs</th><th class="r">Gray</th><th class="r">Txs</th></tr>{rows}</table></div>'''
     return page("/blocks/", "Blocks", body, nav="blocks", desc="Every Bitcoin block graded for spam.", tip=tip)
 
@@ -2938,7 +2950,7 @@ def index_page(idx, tip):
 <a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div><div class="bigcube">{cube(tb)}</div>
 <div class="sh">Block {tb["h"]}</div><div class="muted small">{esc(short_who(tb))} · {tm(tb["t"])}</div>
 <div style="margin:12px 0 6px">{stamp(tb["grade"])}</div><div class="small muted">{tline}</div></a></div>
-<div class="strip">{"".join(cube_link(b) for b in latest[1:])}</div>
+{jar_strip(latest[1:])}
 <h2 style="margin-top:12px">Last 24 hours</h2>
 <div class="tiles"><div class="tile"><div class="v g-raw">{pct(t1["share"], 2)}</div><div class="l">of block space taken by sewage</div></div>
 <div class="tile"><div class="v">{n(t1["sn"])}</div><div class="l">sewage transactions mined</div></div>
