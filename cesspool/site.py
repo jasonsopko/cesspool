@@ -460,7 +460,10 @@ LIQUID = {"pristine": ("#8fe6ff", "#c8f4ff"), "tainted": ("#6e9a9c", "#97b7b4"),
           "foul": ("#8a7a48", "#a8986a"), "raw": ("#6b4f1d", "#8c6b30")}
 SLUDGE = "#5a3f12"
 GRAYW = "#8b989c"
-BLOCK_MAX_W = 4_000_000  # what a full block weighs; the jar's capacity
+# The heaviest block the rules allow while the reduced-data rules (BIP110) are active, which is every block
+# since the fork: the jar's capacity, and what the block page's "% full" is measured against. The limit is
+# 4,000,000 again once they expire (mainnet RdtsExpiryTime, 2027-09-01), so this needs another look then.
+BLOCK_MAX_W = 800_000
 
 
 def cube(b, w=128):
@@ -3007,8 +3010,8 @@ def og_svg(kind, **k):
     if kind == "site":
         cubes = ""
         for i, g in enumerate(["pristine", "tainted", "foul", "raw"]):
-            fake = {"grade": g, "sn": 0 if g == "pristine" else 1, "gw": 0, "w": 2_800_000,
-                    "sw": round(2_800_000 * {"tainted": .005, "foul": .05, "raw": .30}.get(g, 0))}
+            fake = {"grade": g, "sn": 0 if g == "pristine" else 1, "gw": 0, "w": 560_000,   # 70% of BLOCK_MAX_W
+                    "sw": round(560_000 * {"tainted": .005, "foul": .05, "raw": .30}.get(g, 0))}
             c = cube(fake).replace('<svg viewBox="0 0 128 132" role="img">', f'<svg x="{70 + i * 287}" y="330" width="190" height="196" viewBox="0 0 128 132">')
             c = c.replace("var(--panel2)", "#172a30").replace("var(--panel)", "#122126").replace("var(--line)", "#233a41").replace("var(--faint)", "#5d757b")
             cubes += c
