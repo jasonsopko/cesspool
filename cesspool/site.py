@@ -459,45 +459,61 @@ LOGO = ('<svg viewBox="0 0 64 64" aria-hidden="true"><defs><clipPath id="mc"><ci
 LIQUID = {"pristine": ("#8fe6ff", "#c8f4ff"), "tainted": ("#6e9a9c", "#97b7b4"),
           "foul": ("#8a7a48", "#a8986a"), "raw": ("#6b4f1d", "#8c6b30")}
 SLUDGE = "#5a3f12"
+GRAYW = "#8b989c"
+BLOCK_MAX_W = 4_000_000  # what a full block weighs; the jar's capacity
 
 
 def cube(b, w=128):
-    """An isometric sample jar: liquid colored by grade, sludge as deep as the sewage share."""
-    g = b["grade"]
-    liq, top = LIQUID[g]
-    f = 0.70
-    sl = 0 if not b["sn"] else min(f, max(0.07, math.sqrt(b["share"]) * 1.1))
-    if g == "raw":
-        sl = f
+    """An isometric sample jar filled to how full the block really is: clean water blue, gray
+    water over it, sewage brown on top, each layer its true share of the block's weight. A block
+    5% full shows 5% of liquid, however that splits; only a nonzero sewage layer is kept visible
+    as a sliver, so it never disappears entirely."""
+    fill = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)
+    brown = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)
+    gray = min(fill - brown, (b.get("gw") or 0) / BLOCK_MAX_W)
+    if b.get("sn") and 0 < brown < 0.008:      # sewage always shows, however thin
+        brown = min(fill, 0.008)
+    blue = max(0.0, fill - brown - gray)
 
     def band(lo, hi, color, op):
         y0, y1 = 74 * lo, 74 * hi
         return (f'<polygon points="8,{104 - y0} 64,{128 - y0} 64,{128 - y1} 8,{104 - y1}" fill="{color}" opacity="{op}"/>'
                 f'<polygon points="64,{128 - y0} 120,{104 - y0} 120,{104 - y1} 64,{128 - y1}" fill="{color}" opacity="{op * 0.8:.2f}"/>')
 
-    y = 74 * f
     parts = [
         '<svg viewBox="0 0 128 132" role="img">',
         '<polygon points="8,30 64,54 64,128 8,104" fill="var(--panel2)" stroke="var(--line)" stroke-width="1"/>',
         '<polygon points="64,54 120,30 120,104 64,128" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>',
-        band(0, f, liq, 0.9),
-        band(0, sl, SLUDGE, 0.95) if sl else "",
-        f'<polygon points="8,{104 - y} 64,{128 - y} 120,{104 - y} 64,{80 - y}" fill="{SLUDGE if g == "raw" else top}" opacity=".95"/>',
+    ]
+    if blue > 0:
+        parts.append(band(0, blue, LIQUID["pristine"][0], 0.9))
+    if gray > 0:
+        parts.append(band(blue, blue + gray, GRAYW, 0.9))
+    if brown > 0:
+        parts.append(band(blue + gray, fill, SLUDGE, 0.95))
+    if fill > 0.003:
+        topc = "#8c6b30" if brown > 0 else ("#a9b5b9" if gray > 0 else LIQUID["pristine"][1])
+        y = 74 * fill
+        parts.append(f'<polygon points="8,{104 - y} 64,{128 - y} 120,{104 - y} 64,{80 - y}" fill="{topc}" opacity=".95"/>')
+    parts += [
         '<polygon points="64,6 120,30 64,54 8,30" fill="none" stroke="var(--line)" stroke-width="1.2"/>',
         '<polyline points="8,30 8,104 64,128 120,104 120,30" fill="none" stroke="var(--faint)" stroke-width="1.4" opacity=".7"/>',
         '<line x1="64" y1="54" x2="64" y2="128" stroke="var(--faint)" stroke-width="1" opacity=".5"/>',
     ]
-    if g == "pristine":
-        parts.append('<path d="M20 62 l0 22 M28 66 l0 10" stroke="#fff" stroke-width="2.5" opacity=".55" stroke-linecap="round"/>')
+    depth = 74 * blue
+    if b.get("grade") == "pristine" and depth >= 18:   # a shine in clean water deep enough for one
+        l1, l2 = min(22, depth - 8), min(10, depth - 14)
+        parts.append(f'<path d="M20 {104 - depth + 8} l0 {l1} M28 {104 - depth + 12} l0 {l2}" stroke="#fff" stroke-width="2.5" opacity=".55" stroke-linecap="round"/>')
     parts.append("</svg>")
     return "".join(parts)
 
 
 def cube_link(b):
     label, cls = GRADE[b["grade"]]
+    impure = (b.get("gw") or 0) + (b.get("sw") or 0)     # everything that is not a payment, in weight
     return (f'<a class="cube" href="/block/{b["h"]}/">{cube(b)}<div class="h">{b["h"]}</div>'
             f'<div class="p">{esc(short_who(b))}</div><div class="g {cls}">{label}'
-            f'{" " + pct(b["share"]) if b["sn"] else ""}</div></a>')
+            f'{" " + pct(impure / BLOCK_MAX_W) if impure else ""}</div></a>')
 
 
 def stamp(g, small=False):
@@ -977,6 +993,8 @@ def block_page(rec, s, prev_h, next_h, tip):
     sew = [x for x in rec["spam"] if x["tier"] == "sewage"]
     gray = [x for x in rec["spam"] if x["tier"] == "gray"]
     sew.sort(key=lambda x: (-x["missed"], -x["data"]))
+    mw = sum(x["w"] for x in sew if x["missed"])                      # the sewage Plumb lets through
+    pay_w = rec["w"] - rec["gray"]["w"] - rec["sewage"]["w"]           # payments, plus the coinbase that pays them
     mapdata = {"h": rec["h"], "pn": PLUMB_NAME, "map": rec["map"], "spam": [{"id": x["txid"][:16], "n": info(x["types"][0])["name"] if x["types"] else "Data",
                                              "d": x["data"], "m": 1 if x["missed"] else 0} for x in rec["spam"]]}
     pool = rec["pool"]
@@ -1012,13 +1030,13 @@ def block_page(rec, s, prev_h, next_h, tip):
     body = f'''<div class="bhead"><div class="t"><div class="kicker">Block {n(rec["h"])} · sample report</div>
 <h1>Block {rec["h"]}</h1>
 <div class="meta"><span>{by_html(rec)[0].upper() + by_html(rec)[1:]}</span><span>{tm(rec["t"])}</span><span><b class="num">{n(rec["ntx"])}</b> transactions</span>
-<span><b class="num">{rec["w"] / 4e6 * 100:.0f}%</b> full</span><span>Fees <b class="num">{btc(total_fees)}</b> BTC</span></div>
+<span><b class="num">{pct(rec["w"] / BLOCK_MAX_W)}</b> full</span><span>Fees <b class="num">{btc(total_fees)}</b> BTC</span></div>
 <p style="margin-top:14px;max-width:70ch">{verdict}</p>{past_line}{dtm_line(rec)}
 <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">{nav}<button class="copy" data-copy="{esc(share_text)} {SITE}/block/{rec["h"]}/">Copy share link</button></div></div>
 <div class="stampbox">{stamp(s["grade"])}</div></div>
 <div class="mapbox"><canvas id="map" aria-label="Map of every transaction in the block, sized by virtual size"></canvas><div class="tip"></div></div>
-<div class="legend"><span><i style="background:var(--water);opacity:.55"></i>Payment</span><span><i style="background:var(--gray)"></i>Gray water (small note)</span>
-<span><i style="background:var(--sewage)"></i>Sewage</span><span><i style="border:2px solid var(--miss)"></i>Sewage {PLUMB_NAME} misses</span></div>
+<div class="legend"><span><i style="background:var(--water);opacity:.55"></i>Payment {pct(pay_w / BLOCK_MAX_W)}</span><span><i style="background:var(--gray)"></i>Gray water (small note) {pct(rec["gray"]["w"] / BLOCK_MAX_W)}</span>
+<span><i style="background:var(--sewage)"></i>Sewage {pct((rec["sewage"]["w"] - mw) / BLOCK_MAX_W)}</span><span><i style="border:2px solid var(--miss)"></i>Sewage {PLUMB_NAME} misses {pct(mw / BLOCK_MAX_W)}</span></div>
 <script type="application/json" id="mapdata">{json.dumps(mapdata, separators=(",", ":"))}</script>
 '''
     body += coinbase_payouts(rec)
@@ -2989,7 +3007,8 @@ def og_svg(kind, **k):
     if kind == "site":
         cubes = ""
         for i, g in enumerate(["pristine", "tainted", "foul", "raw"]):
-            fake = {"grade": g, "sn": 0 if g == "pristine" else 1, "share": {"tainted": .005, "foul": .05, "raw": .3}.get(g, 0)}
+            fake = {"grade": g, "sn": 0 if g == "pristine" else 1, "gw": 0, "w": 2_800_000,
+                    "sw": round(2_800_000 * {"tainted": .005, "foul": .05, "raw": .30}.get(g, 0))}
             c = cube(fake).replace('<svg viewBox="0 0 128 132" role="img">', f'<svg x="{70 + i * 287}" y="330" width="190" height="196" viewBox="0 0 128 132">')
             c = c.replace("var(--panel2)", "#172a30").replace("var(--panel)", "#122126").replace("var(--line)", "#233a41").replace("var(--faint)", "#5d757b")
             cubes += c
