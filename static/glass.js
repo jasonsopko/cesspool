@@ -2,6 +2,7 @@
 // - the latest sample, a glass jar drawn with WebGL over the jar's SVG; the SVG stays when there is no WebGL
 //   or the shader does not compile.
 // - every block since the fork, a chart drawn from /d/chain.json; its section stays hidden unless it is drawn.
+// - the Hall of Shame's gauges, which grow into place once seen and otherwise stand at their share.
 //
 // The jar is drawn as full as the SVG draws it. A tilt is a slope through the middle of the jar, and the waves
 // have no mean over its floor when still, so the liquid's mean level is the block's fill; while the waves move,
@@ -630,4 +631,14 @@
 
   document.querySelectorAll(".glass[data-fill]").forEach(jar);
   document.querySelectorAll(".chainbox[data-src]").forEach(chain);
+  // The podium's gauges grow from nothing once they are in view. Until then, or when that never happens
+  // (a print, a page saved or read without scrolling), they stand at their full share.
+  if (!reduce && "IntersectionObserver" in window) {
+    document.querySelectorAll(".podium").forEach(function (group) {
+      var io = new IntersectionObserver(function (es) {
+        if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); group.classList.add("grow"); }
+      });
+      io.observe(group);
+    });
+  }
 })();

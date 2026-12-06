@@ -3013,7 +3013,7 @@ def index_page(idx, tip):
     pod = []
     for i, p in enumerate(ranked7[:3]):
         pod.append(f'''<div class="panel"><div class="place">{["Worst", "Second", "Third"][i]} · 7 days</div><div class="name">{pool_link(p["pool"])}</div>
-<div class="big g-raw">{pct(p["share"])}</div><div class="small muted">of its block space went to sewage, {n(p["sn"])} transactions.</div></div>''')
+<div class="big g-raw">{pct(p["share"])}</div><div class="gauge" aria-hidden="true"><i style="width:{p["share"] * 100:.3f}%"></i></div><div class="small muted">of its block space went to sewage, {n(p["sn"])} transactions.</div></div>''')
     wk = sorted([b for b in window_blocks(idx, 7 * 86400) if b["sn"]], key=lambda b: -b["sd"])
     dump = ""
     if wk:
