@@ -352,3 +352,12 @@ ul.switches .flag { color: var(--miss); }
 .choices li { margin-bottom: .4em; }
 .foundhelp { margin-top: 30px; }
 .foundout p { overflow-wrap: anywhere; }
+
+/* Strips of jars fill on load, one after the other, to the level they are drawn at. */
+.cube .bub { fill: #fff; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .strip.pour .liq { animation: pour 1.3s cubic-bezier(.22, .8, .3, 1) both; animation-delay: calc(var(--i, 0) * 55ms + 120ms); }
+  .strip.pour .bub { animation: bub 3.4s ease-in infinite; animation-delay: calc(var(--d, 0s) + 1.8s); }
+}
+@keyframes pour { from { transform: translateY(var(--drop)); } }
+@keyframes bub { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: .75; } 80% { opacity: .55; } 100% { transform: translateY(calc(-1 * var(--rise))); opacity: 0; } }

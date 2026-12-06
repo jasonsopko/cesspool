@@ -467,7 +467,7 @@ SLUDGE = "#5a3f12"   # the sewage layer
 BLOCK_MAX_W = 800_000
 
 
-def cube(b, w=128):
+def cube(b, w=128, clip=None):
     """An isometric sample jar, filled to how full the block is: its weight over BLOCK_MAX_W, at
     most 1. Two layers in fixed colors, whatever the grade: everything that is not sewage in the
     clean blue at the bottom (gray water is part of it; the block page's map and legend show it),
@@ -477,7 +477,11 @@ def cube(b, w=128):
     thin to see stays that thin, and the lid says the block has sewage. The lid, drawn when the
     jar is more than 0.3% full, has the lid color of the block's grade: the surface is the one
     place the grade shows. A pristine jar whose blue is at least 18 of the jar's 74 units deep
-    gets a shine."""
+    gets a shine.
+
+    With `clip`, an id unique on the page, the liquid is drawn inside the jar's outline in a group that
+    site.css can lower and raise again, so the jar fills on load to the same level, and a pristine jar
+    with a shine gets three bubbles that rise to its surface. Without it the jar is drawn as before."""
     fill = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)
     brown = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)   # as deep as the sewage weighs, with no floor
     blue = fill - brown
@@ -492,6 +496,11 @@ def cube(b, w=128):
         '<polygon points="8,30 64,54 64,128 8,104" fill="var(--panel2)" stroke="var(--line)" stroke-width="1"/>',
         '<polygon points="64,54 120,30 120,104 64,128" fill="var(--panel)" stroke="var(--line)" stroke-width="1"/>',
     ]
+    if clip:
+        parts.append(f'<defs><clipPath id="{clip}"><polygon points="64,6 120,30 120,104 64,128 8,104 8,30"/></clipPath></defs>')
+    liq_open = f'<g clip-path="url(#{clip})"><g class="liq" style="--drop:{74 * fill + 2:.1f}px">' if clip else ""
+    liq_close = "</g></g>" if clip else ""
+    parts.append(liq_open)
     if blue > 0:
         parts.append(band(0, blue, LIQUID["pristine"][0], 0.9))    # everything that is not sewage
     if brown > 0:
@@ -500,6 +509,7 @@ def cube(b, w=128):
         topc = LIQUID[b["grade"]][1]                               # the surface: the grade
         y = 74 * fill
         parts.append(f'<polygon points="8,{104 - y} 64,{128 - y} 120,{104 - y} 64,{80 - y}" fill="{topc}" opacity=".95"/>')
+    parts.append(liq_close)
     parts += [
         '<polygon points="64,6 120,30 64,54 8,30" fill="none" stroke="var(--line)" stroke-width="1.2"/>',
         '<polyline points="8,30 8,104 64,128 120,104 120,30" fill="none" stroke="var(--faint)" stroke-width="1.4" opacity=".7"/>',
@@ -508,14 +518,24 @@ def cube(b, w=128):
     depth = 74 * blue
     if b.get("grade") == "pristine" and depth >= 18:   # a shine in clean water deep enough for one
         l1, l2 = min(22, depth - 8), min(10, depth - 14)
+        parts.append(liq_open)
         parts.append(f'<path d="M20 {104 - depth + 8} l0 {l1} M28 {104 - depth + 12} l0 {l2}" stroke="#fff" stroke-width="2.5" opacity=".55" stroke-linecap="round"/>')
+        if clip:   # bubbles from near the bottom of the left face to just under the surface
+            for i, (x, r) in enumerate(((40, 1.6), (50, 1.1), (33, 1.3))):
+                y0 = 104 + (x - 8) * 24 / 56 - 5
+                parts.append(f'<circle class="bub" cx="{x}" cy="{y0:.1f}" r="{r}" style="--rise:{depth - 10:.1f}px;--d:{i * 1.3:.1f}s"/>')
+        parts.append(liq_close)
     parts.append("</svg>")
     return "".join(parts)
 
 
-def cube_link(b):
+def cube_link(b, i=None):
+    """A jar and its caption, linking to the block. With `i`, its place in a strip, the jar fills on load
+    after the ones before it."""
     label, cls = GRADE[b["grade"]]
-    return (f'<a class="cube" href="/block/{b["h"]}/">{cube(b)}<div class="h">{b["h"]}</div>'
+    jar = cube(b) if i is None else cube(b, clip=f'j{b["h"]}')
+    delay = "" if i is None else f' style="--i:{i}"'
+    return (f'<a class="cube" href="/block/{b["h"]}/"{delay}>{jar}<div class="h">{b["h"]}</div>'
             f'<div class="p">{esc(short_who(b))}</div><div class="g {cls}">{label}'
             f'{" " + pct(b["share"]) if b["sn"] else ""}</div>'
             f'<div class="p">{pct((b.get("w") or 0) / BLOCK_MAX_W)} full</div></a>')   # how full the block is
@@ -528,7 +548,7 @@ JAR_KEY = ("Each jar is as full as its block. Blue is everything that is not sew
 def jar_strip(blocks):
     """A strip of jars and, under it, the line that says how to read one. The line's top margin keeps it
     clear of the strip's scrollbar in a browser that draws one."""
-    return (f'<div class="strip">{"".join(cube_link(b) for b in blocks)}</div>'
+    return (f'<div class="strip pour">{"".join(cube_link(b, i) for i, b in enumerate(blocks))}</div>'
             f'<p class="small muted" style="margin:4px 0 16px">{JAR_KEY}</p>')
 
 
@@ -588,7 +608,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None):
 '''
 
 
-ASSET_V = "46"
+ASSET_V = "47"
 
 
 def write(out, rel, text):
