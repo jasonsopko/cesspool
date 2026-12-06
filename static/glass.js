@@ -1,6 +1,7 @@
 // The home page's moving parts, each over or beside markup that stands without this file:
 // - the latest sample, a glass jar drawn with WebGL over the jar's SVG; the SVG stays when there is no WebGL
 //   or the shader does not compile.
+// - every block since the fork, a chart drawn from /d/chain.json; its section stays hidden unless it is drawn.
 //
 // The jar is drawn as full as the SVG draws it. A tilt is a slope through the middle of the jar, and the waves
 // have no mean over its floor when still, so the liquid's mean level is the block's fill; while the waves move,
@@ -15,6 +16,17 @@
     if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
     return [parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255];
   }
+  // The page's own pct(): "0%", "<0.1%", one decimal, and never 100% for anything short of all of it.
+  function tenths(k) { return k === 0 ? "0%" : k < 0 ? "<0.1%" : (k / 10).toFixed(1) + "%"; }
+  function num(x) { return Number(x).toLocaleString("en-US"); }
+  function whenSeen(el, fn) {
+    if (!("IntersectionObserver" in window)) { fn(); return; }
+    var io = new IntersectionObserver(function (es) {
+      if (es.some(function (e) { return e.isIntersecting; })) { io.disconnect(); fn(); }
+    }, { rootMargin: "0px 0px -10% 0px" });
+    io.observe(el);
+  }
+
   // ------------------------------------------------------------------ the jar
 
   var VERT = "attribute vec2 a; void main() { gl_Position = vec4(a, 0.0, 1.0); }";
@@ -403,5 +415,219 @@
     kick();
   }
 
+  // ------------------------------------------------------------------ every block since the fork
+
+  var GRADE_NAMES = ["Pristine", "Tainted", "Foul", "Raw sewage"];
+  function chain(box) {
+    var cv = box.querySelector("canvas"), tipEl = box.querySelector(".ctip");
+    var ctx = cv.getContext("2d"), PER_COL = +box.dataset.col || 144;   // blocks to a column, from site.py
+    var sec = box.closest(".chainsec");
+    if (!ctx || !window.fetch || !sec) return;
+    sec.hidden = false;   // the chart is drawn here, so its section shows
+    fetch(box.dataset.src).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (d) {
+      var n = d.g.length, i, c;
+      var G = new Uint8Array(n), T = new Float64Array(n), rowA = new Uint16Array(n), rowB = new Uint16Array(n), col = new Uint16Array(n);
+      var acc = d.t0, Hh = new Uint32Array(n), hacc = d.lo;
+      for (i = 0; i < n; i++) {
+        hacc += d.dh[i]; Hh[i] = hacc;
+        G[i] = "ptfr".indexOf(d.g[i]);
+        acc += d.dt[i]; T[i] = acc;
+        col[i] = Math.floor(i / PER_COL); rowA[i] = i % PER_COL;
+      }
+      // The file can be a build ahead of the page (the next build writes it just before the page): the chart
+      // ends at the page's tip, so it holds as many blocks as the line above it says.
+      var top = +box.dataset.tip;
+      if (top) while (n > 0 && Hh[n - 1] > top) n--;
+      var cols = Math.ceil(n / PER_COL);
+      // Settled: within each column, by grade, cleanest at the bottom; blocks of one grade keep their order.
+      for (c = 0; c < cols; c++) {
+        var s0 = c * PER_COL, e0 = Math.min(n, s0 + PER_COL), ids = [];
+        for (i = s0; i < e0; i++) ids.push(i);
+        ids.sort(function (a, b) { return G[a] - G[b] || a - b; });
+        for (var r = 0; r < ids.length; r++) rowB[ids[r]] = r;
+      }
+      // Blocks under each name the Hall of Shame counts, for the cells a pointed-at block lights up.
+      var byWho = {};
+      for (i = 0; i < n; i++) { var nm = d.pools[d.p[i]][0]; (byWho[nm] = byWho[nm] || []).push(i); }
+      var delay = new Float32Array(n);
+      for (i = 0; i < n; i++) delay[i] = Math.random() * 0.25 + (col[i] / cols) * 0.45;
+      var ticks = [];
+      for (var m = -1, k = 0; k < n; k++) {
+        var dt = new Date(T[k] * 1000), mm = dt.getUTCFullYear() * 12 + dt.getUTCMonth();
+        if (mm !== m) { if (m !== -1) ticks.push([col[k], dt.toLocaleString("en-US", { month: "short", timeZone: "UTC" })]); m = mm; }
+      }
+
+      var ink = {};
+      function readColors() {
+        ink.g = ["--c-pristine", "--c-tainted", "--c-foul", "--c-raw"].map(cssVar);
+        ink.text = cssVar("--text"); ink.muted = cssVar("--muted"); ink.line = cssVar("--line");
+      }
+      readColors();
+      var mono = '"Plex Mono", ui-monospace, monospace';
+      var from = reduce ? 1 : 0, to = from, start = 0, DUR = 1.6, SPREAD = 0.7;
+      var hover = -1, W = 0, H = 0, plotH = 0, cw = 0, ch = 0, dpr = 1, AXIS = 22;
+      var buttons = Array.prototype.slice.call(box.parentNode.querySelectorAll(".chainmode button"));
+      var cache = document.createElement("canvas"), cctx = cache.getContext("2d"), dirty = true;
+
+      function size() {
+        var rect = cv.getBoundingClientRect();
+        dpr = Math.min(2, window.devicePixelRatio || 1);
+        W = rect.width; H = rect.height;
+        cv.width = cache.width = Math.round(W * dpr); cv.height = cache.height = Math.round(H * dpr);
+        plotH = H - AXIS;
+        cw = W / cols; ch = plotH / PER_COL;
+        dirty = true;
+      }
+      function ease(x) { return x <= 0 ? 0 : x >= 1 ? 1 : x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+      function moving(now) { return from !== to && (now - start) / 1000 < DUR + SPREAD; }
+      function rowAt(j, now) {
+        var a = from ? rowB[j] : rowA[j], b = to ? rowB[j] : rowA[j];
+        if (a === b) return a;
+        return a + (b - a) * ease(((now - start) / 1000 - delay[j] * SPREAD / 0.7) / DUR);
+      }
+      function snap(v) { return Math.round(v * dpr) / dpr; }
+      function cellY(r) { var y0 = snap(plotH - (r + 1) * ch), y1 = snap(plotH - r * ch); return [y0, Math.max(1 / dpr, y1 - y0)]; }
+      function cellX(j) { var g = cw >= 4 ? 1 : 0, x0 = Math.round(col[j] * cw); return [x0, Math.max(1, Math.round((col[j] + 1) * cw) - g - x0)]; }
+      function paint(now) {
+        var g2 = cctx;
+        g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g2.clearRect(0, 0, W, H);
+        var lit = hover >= 0 ? byWho[d.pools[d.p[hover]][0]] : null, litSet = null, j, q;
+        if (lit) { litSet = new Uint8Array(n); for (q = 0; q < lit.length; q++) litSet[lit[q]] = 1; }
+        for (var g = 0; g < 4; g++) {
+          g2.fillStyle = ink.g[g];
+          for (var pass = 0; pass < (lit ? 2 : 1); pass++) {
+            g2.globalAlpha = lit ? (pass ? 1 : 0.14) : 1;
+            for (j = 0; j < n; j++) {
+              if (G[j] !== g || (lit && litSet[j] !== pass)) continue;
+              var xw = cellX(j), yh = cellY(rowAt(j, now));
+              g2.fillRect(xw[0], yh[0], xw[1], yh[1]);
+            }
+          }
+        }
+        g2.globalAlpha = 1;
+        if (hover >= 0) {
+          var hx = cellX(hover), hy = cellY(rowAt(hover, now));
+          g2.strokeStyle = ink.text; g2.lineWidth = 1.5;
+          g2.strokeRect(hx[0] - 1.5, hy[0] - 1.5, hx[1] + 3, hy[1] + 3);
+        }
+        // the axis: a tick and a name at the first block of each month
+        g2.fillStyle = ink.muted; g2.font = "11px " + mono; g2.textBaseline = "top"; g2.textAlign = "left";
+        g2.strokeStyle = ink.line; g2.lineWidth = 1;
+        g2.beginPath(); g2.moveTo(0, plotH + 0.5); g2.lineTo(W, plotH + 0.5); g2.stroke();
+        var lastX = -1e9;
+        ticks.forEach(function (tk) {
+          var x = Math.round(tk[0] * cw);
+          g2.beginPath(); g2.moveTo(x + 0.5, plotH); g2.lineTo(x + 0.5, plotH + 5); g2.stroke();
+          var tw = g2.measureText(tk[1]).width, tx = Math.min(x + 3, W - tw - 1);
+          if (tx - lastX > 34) { g2.fillText(tk[1], tx, plotH + 7); lastX = tx; }
+        });
+      }
+      var raf = 0, visible = true, lastPulse = 0;
+      function frame(now) {
+        raf = 0;
+        var mv = moving(now);
+        if (!mv && from !== to) { from = to; dirty = true; }
+        var whole = mv || dirty;
+        // With nothing moving, only the newest block's glow changes: about 30 frames a second will do.
+        if (!whole && now - lastPulse < 33) { if (visible && !document.hidden && !reduce) raf = requestAnimationFrame(frame); return; }
+        if (whole) {
+          paint(now); dirty = mv;
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.clearRect(0, 0, cv.width, cv.height);
+          ctx.drawImage(cache, 0, 0);
+        }
+        if (!reduce) {   // the newest block glows, so the chart reads as live
+          var li = n - 1, lx = cellX(li), ly = cellY(rowAt(li, now)), pulse = 0.5 + 0.5 * Math.sin(now / 340);
+          if (!whole) {   // put the cell back as painted, in whole device pixels, before it glows again
+            var rx = Math.floor(lx[0] * dpr) - 1, ry = Math.floor(ly[0] * dpr) - 1;
+            var rw = Math.ceil((lx[0] + lx[1]) * dpr) + 1 - rx, rh = Math.ceil((ly[0] + ly[1]) * dpr) + 1 - ry;
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(rx, ry, rw, rh);
+            ctx.drawImage(cache, rx, ry, rw, rh, rx, ry, rw, rh);
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.globalAlpha = 0.25 + 0.75 * pulse; ctx.fillStyle = ink.text;
+          ctx.fillRect(lx[0], ly[0], lx[1], ly[1]);
+          ctx.globalAlpha = 1;
+          lastPulse = now;
+        }
+        if (visible && !document.hidden && (mv || !reduce)) raf = requestAnimationFrame(frame);
+      }
+      function kick() { if (!raf) raf = requestAnimationFrame(frame); }
+      function setMode(md) {
+        if (md === to) return;
+        var now = performance.now();
+        if (moving(now)) return;   // let one move finish first
+        from = to; to = md; start = now;
+        if (reduce) from = to;
+        dirty = true;
+        buttons.forEach(function (b) { b.classList.toggle("on", +b.dataset.mode === md); b.setAttribute("aria-pressed", +b.dataset.mode === md ? "true" : "false"); });
+        kick();
+      }
+      buttons.forEach(function (b) { b.addEventListener("click", function () { setMode(+b.dataset.mode); }); });
+
+      function pick(ev) {
+        var rect = cv.getBoundingClientRect(), x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+        if (y < 0 || y > plotH || x < 0 || x >= W) return -1;
+        var cc = Math.floor(x / cw), rr = Math.floor((plotH - y) / ch);
+        if (cc >= cols || rr < 0 || rr >= PER_COL) return -1;
+        var s1 = cc * PER_COL, e1 = Math.min(n, s1 + PER_COL), now = performance.now();
+        for (var j = s1; j < e1; j++) if (Math.round(rowAt(j, now)) === rr) return j;
+        return -1;
+      }
+      function show(j, ev) {
+        if (j === hover && j >= 0) { place(ev); return; }
+        hover = j; dirty = true;
+        if (j < 0) { tipEl.hidden = true; kick(); return; }
+        var who = d.pools[d.p[j]];
+        tipEl.textContent = "";   // every line below is a text node: pool names come from coinbase text
+        var line = function (text, cls) { var el = document.createElement("div"); if (cls) el.className = cls; el.textContent = text; tipEl.appendChild(el); return el; };
+        line("Block " + Hh[j], "th");
+        var gl = line(GRADE_NAMES[G[j]] + (G[j] ? ", " + tenths(d.s[j]) + " sewage" : ""));
+        var sw = document.createElement("i"); sw.style.background = ink.g[G[j]]; gl.insertBefore(sw, gl.firstChild);
+        line(tenths(d.f[j]) + " full, " + who[1]);
+        line(new Date(T[j] * 1000).toISOString().replace("T", " ").slice(0, 16) + " UTC", "faint");
+        var cnt = byWho[who[0]].length;
+        line("Lit: the " + (cnt === 1 ? "only block" : num(cnt) + " blocks") + " of " + who[0] + " since the fork.", "faint");
+        tipEl.hidden = false;
+        place(ev);
+        kick();
+      }
+      function place(ev) {
+        var rect = box.getBoundingClientRect(), x = ev.clientX - rect.left, y = ev.clientY - rect.top;
+        var tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
+        tipEl.style.left = Math.max(4, Math.min(rect.width - tw - 4, x + 14)) + "px";
+        tipEl.style.top = (y - th - 12 < 0 ? y + 18 : y - th - 12) + "px";
+      }
+      var lastType = "mouse";
+      cv.addEventListener("pointerdown", function (ev) { lastType = ev.pointerType || "mouse"; });
+      cv.addEventListener("pointermove", function (ev) { if (ev.pointerType === "mouse") show(pick(ev), ev); });
+      cv.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse") show(-1); });
+      cv.addEventListener("click", function (ev) {
+        var j = pick(ev);
+        if (j < 0) { show(-1); return; }
+        // a tap shows the block first; a second tap on it opens it, as a click does
+        if (lastType !== "mouse" && hover !== j) { show(j, ev); return; }
+        window.location.href = "/block/" + Hh[j] + "/";
+      });
+      if ("IntersectionObserver" in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) kick(); }).observe(cv);
+      document.addEventListener("visibilitychange", function () { if (!document.hidden) kick(); });
+      window.addEventListener("resize", function () { size(); kick(); });
+      if (window.matchMedia) {
+        var mq = window.matchMedia("(prefers-color-scheme: dark)");
+        if (mq.addEventListener) mq.addEventListener("change", function () { readColors(); dirty = true; kick(); });
+      }
+      buttons.forEach(function (b) { b.classList.toggle("on", +b.dataset.mode === to); b.setAttribute("aria-pressed", +b.dataset.mode === to ? "true" : "false"); });
+      size();
+      box.classList.add("ready");
+      // The first look: the blocks in the order they were mined, then the sewage floats to the top.
+      if (!reduce) whenSeen(cv, function () { setTimeout(function () { setMode(1); }, 900); });
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { dirty = true; kick(); });
+      kick();
+    }).catch(function () { sec.hidden = true; });
+  }
+
   document.querySelectorAll(".glass[data-fill]").forEach(jar);
+  document.querySelectorAll(".chainbox[data-src]").forEach(chain);
 })();

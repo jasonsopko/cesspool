@@ -2956,6 +2956,53 @@ def blocks_page(idx, tip):
     return page("/blocks/", "Blocks", body, nav="blocks", desc="Every Bitcoin block graded for spam.", tip=tip)
 
 
+def chain_data(idx):
+    """Every block since the fork, in height order, for the home page's chart: the first height and the steps
+    between heights, the first time and the steps between times, the grade as one letter (p, t, f, r), the sewage
+    share and the fill as pct() shows them, in tenths of a percent (0 for "0%", -1 for "<0.1%"), and for each
+    block an entry in a list of [who(), short_who()] pairs: the name the Hall of Shame counts it under, and
+    the one its caption shows."""
+    hs = sorted(idx)
+    pairs, at = [], {}
+
+    def tenths(x):
+        shown = pct(x)
+        return 0 if shown == "0%" else -1 if shown == "<0.1%" else round(float(shown[:-1]) * 10)
+
+    out = {"v": 1, "lo": hs[0], "dh": [], "t0": idx[hs[0]]["t"], "dt": [], "g": "", "s": [], "f": [], "p": [], "pools": pairs}
+    g, prev_h, prev_t = [], hs[0], idx[hs[0]]["t"]
+    for h in hs:
+        b = idx[h]
+        out["dh"].append(h - prev_h)
+        out["dt"].append(b["t"] - prev_t)
+        prev_h, prev_t = h, b["t"]
+        g.append({"pristine": "p", "tainted": "t", "foul": "f", "raw": "r"}[b["grade"]])
+        out["s"].append(tenths(b["share"]))
+        out["f"].append(tenths((b.get("w") or 0) / BLOCK_MAX_W))   # as cube_link() shows it
+        key = (who(b), short_who(b))
+        if key not in at:
+            at[key] = len(pairs)
+            pairs.append(list(key))
+        out["p"].append(at[key])
+    out["g"] = "".join(g)
+    return out
+
+
+CHAIN_COL = 144   # blocks to a column in the home page's chart, passed to glass.js in data-col
+
+
+def chain_section(idx, tip):
+    counts = collections.Counter(b["grade"] for b in idx.values())
+    key = "".join(f'<span><i class="k-{k}"></i>{label} <span class="num">{n(counts[k])}</span></span>' for k, label, _ in GRADES)
+    return f'''<section class="chainsec" hidden><h2>Every block since the fork</h2>
+<p class="muted chainlede">One cell for each of the {n(len(idx))} blocks from {FORK} to {tip["h"]}, {CHAIN_COL} to a column, oldest at the left.
+Blocks came much faster in the weeks after the fork, so September is wide. Settled, each column sorts its blocks by grade with the sewage on top,
+the way it floats in a jar; in the order mined, a column fills from the bottom up. Point at a cell to see its block; the other blocks under the same name light up.</p>
+<div class="chainmode" role="group" aria-label="How the blocks in each column are ordered"><button type="button" data-mode="1" class="on" aria-pressed="true">Settled by grade</button><button type="button" data-mode="0" aria-pressed="false">In the order mined</button></div>
+<div class="chainbox" data-src="/d/chain.json?h={tip["h"]}" data-tip="{tip["h"]}" data-col="{CHAIN_COL}"><canvas class="chain" role="img" aria-label="Every block since the fork as a cell colored by its grade. The count of each grade is under the chart."></canvas><div class="ctip" hidden></div></div>
+<div class="legend chainkey">{key}</div></section>'''
+
+
 def index_page(idx, tip):
     hs = sorted(idx, reverse=True)
     latest = [idx[h] for h in hs[:14]]
@@ -2995,6 +3042,7 @@ def index_page(idx, tip):
 <div class="tile"><div class="v">{n(t1["sn"])}</div><div class="l">sewage transactions mined</div></div>
 <div class="tile"><div class="v">{btc(t1["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
 <div class="tile"><div class="v">{n(t1["clean"])} <span class="muted" style="font-size:1rem">/ {n(t1["blocks"])}</span></div><div class="l">pristine blocks</div><div class="s">{n(t1["nodata"])} with not one byte of data</div></div></div>
+{chain_section(idx, tip)}
 <h2>Hall of Shame, this week</h2>
 <div class="podium">{"".join(pod) or '<div class="panel">Nobody qualified this week.</div>'}</div>
 <p><a href="/shame/">Full rankings, biggest dumps, and the clean water roll &rarr;</a></p>
@@ -3190,6 +3238,7 @@ def build(out, heights=None, all_blocks=False, og=True, pages=False):
         api.publish(out, idx, {k: label for k, label, _ in GRADES}, GRADER_VERSION, SITE, API_PENDING)
     except Exception:
         traceback.print_exc()
+    write_gz(f"{out}/d/chain.json.gz", chain_data(idx))
     write(out, "index.html", index_page(idx, tip))
     write(out, "blocks/index.html", blocks_page(idx, tip))
     write(out, "shame/index.html", shame_page(idx, tip))
