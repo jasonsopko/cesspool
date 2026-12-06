@@ -361,3 +361,15 @@ ul.switches .flag { color: var(--miss); }
 }
 @keyframes pour { from { transform: translateY(var(--drop)); } }
 @keyframes bub { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: .75; } 80% { opacity: .55; } 100% { transform: translateY(calc(-1 * var(--rise))); opacity: 0; } }
+
+/* The latest sample: glass.js draws it in WebGL over the SVG, which shows when it cannot. */
+.sample .bigcube.glass { position: relative; width: 300px; height: 280px; margin: 6px auto 0; }
+.sample .bigcube.glass svg { width: 220px; height: 227px; margin: 26px auto 0; }
+.bigcube.glass:not(.gl) svg { animation: fallback-in .35s .9s both; }
+@keyframes fallback-in { from { opacity: 0; } }
+.bigcube.glass.gl svg { visibility: hidden; }
+.bigcube.glass .gljar { position: absolute; left: -50px; top: -34px; width: 400px; height: 360px; cursor: grab; touch-action: pan-y; }
+.bigcube.glass .gljar:active { cursor: grabbing; }
+.sample { position: relative; }
+.sample .sh { position: relative; }
+@media (max-width: 860px) { .sample .bigcube.glass { width: 260px; height: 250px; } .bigcube.glass .gljar { left: -50px; top: -36px; width: 360px; height: 330px; } }

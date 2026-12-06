@@ -575,7 +575,7 @@ def plumb_cta(headline="Run Plumb and this stays out of your blocks.", body=None
 <p><a class="btn" href="{PLUMB_RELEASE}">Get Plumb</a><a class="btn ghost" href="/plumb/">What it filters</a></p></div></div>'''
 
 
-def page(path, title, body, *, nav="", desc="", og=None, tip=None):
+def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
     og = og or "/og/site.png"
     nav_items = [("blocks", "/blocks/", "Blocks"), ("found", "/found/", "Your Blocks"), ("shame", "/shame/", "Hall of Shame"), ("monthly", "/monthly/", "Monthly"),
                  ("past", "/past-defaults/", "Past the Defaults"),
@@ -604,7 +604,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None):
 {foot_tip}Pool names follow <a href="https://reorg.watch">reorg.watch</a>.</div>
 <div>We never display what spam carries.<br><a href="/about/">How this works</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/jasonsopko/cesspool">Source</a></div>
 <a class="discord" href="https://discord.gg/QxhQMdxrJ7"><img src="/static/beh-discord.png?v={ASSET_V}" width="28" height="28" alt=""><span>Bitcoin Education Hub on Discord: discuss Bitcoin openly, without being banned for your ideas.</span></a></div></footer>
-<script src="/static/site.js?v={ASSET_V}" defer></script></body></html>
+<script src="/static/site.js?v={ASSET_V}" defer></script>{"".join(f'<script src="/static/{x}?v={ASSET_V}" defer></script>' for x in scripts)}</body></html>
 '''
 
 
@@ -2978,13 +2978,15 @@ def index_page(idx, tip):
     honor = ", ".join(pool_link(p["pool"]) for p in honor7[:8])
     tb = latest[0]
     tl, _ = GRADE[tb["grade"]]
+    tfill = min(1.0, (tb.get("w") or 0) / BLOCK_MAX_W)          # as cube() fills it
+    tsew = min(tfill, (tb.get("sw") or 0) / BLOCK_MAX_W)
     tline = (f'{pct(tb["share"])} sewage, {n(tb["sn"])} transaction{"s" if tb["sn"] != 1 else ""}.' if tb["sn"]
              else ("Not one byte of data." if not tb["gn"] else f'No sewage. {n(tb["gn"])} small note{"s" if tb["gn"] != 1 else ""}.'))
     body = f'''<div class="herogrid"><div class="hero"><div class="kicker">Bitcoin water quality, block by block</div>
 <h1><span>Clean blocks carry payments.</span> <span>The rest is sewage.</span></h1>
 <p class="lede">Every block since the fork, every transaction, tested with the policy code a Plumb node runs. See what got mined, who mined it, and which filter would have kept it out.</p>
 <p class="lede"><a href="/tx/">Look up any transaction</a> from height {FORK} on, or <a href="/found/">find the blocks you mined</a>.</p></div>
-<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div><div class="bigcube">{cube(tb)}</div>
+<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div><div class="bigcube glass" data-fill="{tfill:.6f}" data-sew="{tsew:.6f}" data-clean="{LIQUID["pristine"][0]}" data-sludge="{SLUDGE}" data-lid="{LIQUID[tb["grade"]][1]}">{cube(tb)}</div>
 <div class="sh">Block {tb["h"]}</div><div class="muted small">{esc(short_who(tb))} · {tm(tb["t"])}</div>
 <div style="margin:12px 0 6px">{stamp(tb["grade"])}</div><div class="small muted">{tline}</div></a></div>
 {jar_strip(latest[1:])}
@@ -3004,7 +3006,8 @@ A Plumb node refuses <b>{pct(tall["psw"] / tall["sw"] if tall["sw"] else 0)}</b>
 <p class="small muted" style="margin:8px 0 0"><a href="/guide/">What it is and what refuses it &rarr;</a></p>
 <p class="small muted" style="margin:4px 0 0"><a href="/monthly/">Month by month, with release dates &rarr;</a></p></div></div>
 {plumb_cta()}'''
-    return page("/", "", body, desc="Every Bitcoin block tested for spam: what got mined, who mined it, and which filter would have kept it out.", og="/og/site.png", tip=tip)
+    return page("/", "", body, desc="Every Bitcoin block tested for spam: what got mined, who mined it, and which filter would have kept it out.", og="/og/site.png", tip=tip,
+                scripts=("glass.js",))
 
 
 def feed(idx):
@@ -3116,7 +3119,7 @@ def save_og_drawn():
 def copy_static(out):
     sdir = os.path.join(out, "static")
     os.makedirs(f"{sdir}/fonts", exist_ok=True)
-    for name in ("site.css", "site.js", "check.js", "favicon.svg", "beh-discord.png", "plumb-emblem.svg"):
+    for name in ("site.css", "site.js", "glass.js", "check.js", "favicon.svg", "beh-discord.png", "plumb-emblem.svg"):
         shutil.copy2(os.path.join(SRC, "static", name), f"{sdir}/{name}")
     fonts = os.path.expanduser("~/.local/share/fonts/plumb")
     for name in ("IBMPlexSans.ttf", "IBMPlexMono-Regular.ttf", "IBMPlexMono-Medium.ttf"):
