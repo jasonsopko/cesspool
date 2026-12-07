@@ -3025,15 +3025,15 @@ def index_page(idx, tip):
     honor = ", ".join(pool_link(p["pool"]) for p in honor7[:8])
     tb = latest[0]
     tl, _ = GRADE[tb["grade"]]
-    tfill = min(1.0, (tb.get("w") or 0) / BLOCK_MAX_W)          # as cube() fills it
-    tsew = min(tfill, (tb.get("sw") or 0) / BLOCK_MAX_W)
+    # The sample is the SVG jar alone. glass.js draws its WebGL jar only over a .glass[data-fill] box, and none is
+    # written: in Chrome on a desktop the jar lost its WebGL context, which the tests' software renderer never did.
     tline = (f'{pct(tb["share"])} sewage, {n(tb["sn"])} transaction{"s" if tb["sn"] != 1 else ""}.' if tb["sn"]
              else ("Not one byte of data." if not tb["gn"] else f'No sewage. {n(tb["gn"])} small note{"s" if tb["gn"] != 1 else ""}.'))
     body = f'''<div class="herogrid"><div class="hero"><div class="kicker">Bitcoin water quality, block by block</div>
 <h1><span>Clean blocks carry payments.</span> <span>The rest is sewage.</span></h1>
 <p class="lede">Every block since the fork, every transaction, tested with the policy code a Plumb node runs. See what got mined, who mined it, and which filter would have kept it out.</p>
 <p class="lede"><a href="/tx/">Look up any transaction</a> from height {FORK} on, or <a href="/found/">find the blocks you mined</a>.</p></div>
-<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div><div class="bigcube glass" data-fill="{tfill:.6f}" data-sew="{tsew:.6f}" data-clean="{LIQUID["pristine"][0]}" data-sludge="{SLUDGE}" data-lid="{LIQUID[tb["grade"]][1]}">{cube(tb)}</div>
+<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div><div class="bigcube">{cube(tb)}</div>
 <div class="sh">Block {tb["h"]}</div><div class="muted small">{esc(short_who(tb))} · {tm(tb["t"])}</div>
 <div style="margin:12px 0 6px">{stamp(tb["grade"])}</div><div class="small muted">{tline}</div></a></div>
 {jar_strip(latest[1:])}
