@@ -608,7 +608,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
 '''
 
 
-ASSET_V = "47"
+ASSET_V = "48"
 
 
 def write(out, rel, text):
@@ -3003,7 +3003,7 @@ the way it floats in a jar; in the order mined, a column fills from the bottom u
 <div class="legend chainkey">{key}</div></section>'''
 
 
-def index_page(idx, tip):
+def index_page(idx, tip, sample=None):
     hs = sorted(idx, reverse=True)
     latest = [idx[h] for h in hs[:14]]
     d1 = window_blocks(idx, 86400)
@@ -3025,15 +3025,16 @@ def index_page(idx, tip):
     honor = ", ".join(pool_link(p["pool"]) for p in honor7[:8])
     tb = latest[0]
     tl, _ = GRADE[tb["grade"]]
-    # The sample is the SVG jar alone. glass.js draws its WebGL jar only over a .glass[data-fill] box, and none is
-    # written: in Chrome on a desktop the jar lost its WebGL context, which the tests' software renderer never did.
+    # The sample is the glass jar the build drew for it (sample_jar), or the SVG jar when there is none. glass.js
+    # draws its WebGL jar only over a .glass[data-fill] box, and none is written: in Chrome on a desktop the jar lost
+    # its WebGL context, which the tests' software renderer never did.
     tline = (f'{pct(tb["share"])} sewage, {n(tb["sn"])} transaction{"s" if tb["sn"] != 1 else ""}.' if tb["sn"]
              else ("Not one byte of data." if not tb["gn"] else f'No sewage. {n(tb["gn"])} small note{"s" if tb["gn"] != 1 else ""}.'))
     body = f'''<div class="herogrid"><div class="hero"><div class="kicker">Bitcoin water quality, block by block</div>
 <h1><span>Clean blocks carry payments.</span> <span>The rest is sewage.</span></h1>
 <p class="lede">Every block since the fork, every transaction, tested with the policy code a Plumb node runs. See what got mined, who mined it, and which filter would have kept it out.</p>
 <p class="lede"><a href="/tx/">Look up any transaction</a> from height {FORK} on, or <a href="/found/">find the blocks you mined</a>.</p></div>
-<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div><div class="bigcube">{cube(tb)}</div>
+<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div>{sample or f'<div class="bigcube">{cube(tb)}</div>'}
 <div class="sh">Block {tb["h"]}</div><div class="muted small">{esc(short_who(tb))} · {tm(tb["t"])}</div>
 <div style="margin:12px 0 6px">{stamp(tb["grade"])}</div><div class="small muted">{tline}</div></a></div>
 {jar_strip(latest[1:])}
@@ -3164,6 +3165,50 @@ def save_og_drawn():
 
 # ---------------------------------------------------------------- build
 
+JAR_V = "1"     # the glass jar's drawing (cesspool/jarimg.py); a new number draws every jar again under new names
+JAR_KEEP = 24   # drawn jars kept in jar/, highest block first: hours of blocks, for pages still in a cache
+
+
+def sample_jar(out, b):
+    """The latest sample as a glass jar drawn here, with no WebGL in the reader's browser: jar/H-K-dark.png and
+    jar/H-K-light.png for block H, drawn once each by cesspool/jarimg.py at twice the 400 x 360 they show at, and
+    the markup that shows the one for the reader's theme. K is a hash of everything the drawing takes, so a block
+    that changes at its height (a reorg, or a new grade and so a new lid) gets new files, and a name never stands
+    for two drawings in a cache. Jars past the JAR_KEEP highest blocks go. None if the jar cannot be drawn: the
+    home page then has the SVG jar, as before."""
+    fill = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)    # as cube() fills it
+    sew = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)
+    args = (fill, sew, LIQUID["pristine"][0], SLUDGE, LIQUID[b["grade"]][1])
+    key = hashlib.sha256(json.dumps([JAR_V, b["h"], *args]).encode()).hexdigest()[:12]
+    rel = {theme: f"jar/{b['h']}-{key}-{theme}.png" for theme in ("dark", "light")}
+    try:
+        from . import jarimg
+        os.makedirs(f"{out}/jar", exist_ok=True)
+        for theme, r in rel.items():
+            path = f"{out}/{r}"
+            if not os.path.exists(path):
+                W, H, px = jarimg.render(*args, theme, b["h"])
+                with open(path + ".tmp", "wb") as f:
+                    f.write(jarimg.png(W, H, px))
+                os.replace(path + ".tmp", path)
+        drawn = collections.defaultdict(list)
+        for name in os.listdir(f"{out}/jar"):
+            m = re.fullmatch(r"(\d+)-([0-9a-f]{12})-(dark|light)\.png", name)
+            if m:
+                drawn[(int(m[1]), m[2])].append(name)
+            elif name.endswith(".png.tmp"):
+                os.remove(f"{out}/jar/{name}")    # left by a build that stopped while it wrote; builds take the lock
+        for k in sorted(drawn, reverse=True)[JAR_KEEP:]:
+            if k != (b["h"], key):
+                for name in drawn[k]:
+                    os.remove(f"{out}/jar/{name}")
+    except Exception:
+        traceback.print_exc()
+        return None
+    return (f'<div class="bigcube jarimg"><picture><source srcset="/{rel["light"]}" media="(prefers-color-scheme: light)">'
+            f'<img src="/{rel["dark"]}" width="400" height="360" alt=""></picture></div>')
+
+
 def copy_static(out):
     sdir = os.path.join(out, "static")
     os.makedirs(f"{sdir}/fonts", exist_ok=True)
@@ -3239,7 +3284,7 @@ def build(out, heights=None, all_blocks=False, og=True, pages=False):
     except Exception:
         traceback.print_exc()
     write_gz(f"{out}/d/chain.json.gz", chain_data(idx))
-    write(out, "index.html", index_page(idx, tip))
+    write(out, "index.html", index_page(idx, tip, sample_jar(out, tip)))
     write(out, "blocks/index.html", blocks_page(idx, tip))
     write(out, "shame/index.html", shame_page(idx, tip))
     write(out, "past-defaults/index.html", past_page(idx, tip))
