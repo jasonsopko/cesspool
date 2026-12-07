@@ -471,8 +471,11 @@
       var cache = document.createElement("canvas"), cctx = cache.getContext("2d"), dirty = true;
 
       function size() {
-        var rect = cv.getBoundingClientRect();
-        dpr = Math.min(2, window.devicePixelRatio || 1);
+        var rect = cv.getBoundingClientRect(), r = Math.min(2, window.devicePixelRatio || 1);
+        // A canvas laid out with no size (its section hidden) keeps the size it had: drawImage throws on a cache of
+        // no size, and the chart would stay blank until a resize found it showing. It measures again on showing.
+        if (Math.round(rect.width * r) < 1 || Math.round(rect.height * r) < 1) return;
+        dpr = r;
         W = rect.width; H = rect.height;
         cv.width = cache.width = Math.round(W * dpr); cv.height = cache.height = Math.round(H * dpr);
         plotH = H - AXIS;
@@ -612,7 +615,13 @@
         if (lastType !== "mouse" && hover !== j) { show(j, ev); return; }
         window.location.href = "/block/" + Hh[j] + "/";
       });
-      if ("IntersectionObserver" in window) new IntersectionObserver(function (es) { visible = es[0].isIntersecting; if (visible) kick(); }).observe(cv);
+      if ("IntersectionObserver" in window) new IntersectionObserver(function (es) {
+        visible = es[0].isIntersecting;
+        if (!visible) return;
+        var rect = cv.getBoundingClientRect();
+        if (rect.width !== W || rect.height !== H) size();   // resized while the canvas had no size
+        kick();
+      }).observe(cv);
       document.addEventListener("visibilitychange", function () { if (!document.hidden) kick(); });
       window.addEventListener("resize", function () { size(); kick(); });
       if (window.matchMedia) {

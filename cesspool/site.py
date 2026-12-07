@@ -608,7 +608,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
 '''
 
 
-ASSET_V = "48"
+ASSET_V = "49"
 
 
 def write(out, rel, text):
