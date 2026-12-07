@@ -529,11 +529,11 @@ def cube(b, w=128, clip=None):
     return "".join(parts)
 
 
-def cube_link(b, i=None):
+def cube_link(b, i=None, img=None):
     """A jar and its caption, linking to the block. With `i`, its place in a strip, the jar fills on load
-    after the ones before it."""
+    after the ones before it. `img`, the markup strip_jars gives for the block, stands in for the SVG jar."""
     label, cls = GRADE[b["grade"]]
-    jar = cube(b) if i is None else cube(b, clip=f'j{b["h"]}')
+    jar = img or (cube(b) if i is None else cube(b, clip=f'j{b["h"]}'))
     delay = "" if i is None else f' style="--i:{i}"'
     return (f'<a class="cube" href="/block/{b["h"]}/"{delay}>{jar}<div class="h">{b["h"]}</div>'
             f'<div class="p">{esc(short_who(b))}</div><div class="g {cls}">{label}'
@@ -545,10 +545,11 @@ JAR_KEY = ("Each jar is as full as its block. Blue is everything that is not sew
            "each as deep as it weighs. The surface takes the grade&#39;s color.")
 
 
-def jar_strip(blocks):
+def jar_strip(blocks, imgs=None):
     """A strip of jars and, under it, the line that says how to read one. The line's top margin keeps it
-    clear of the strip's scrollbar in a browser that draws one."""
-    return (f'<div class="strip pour">{"".join(cube_link(b, i) for i, b in enumerate(blocks))}</div>'
+    clear of the strip's scrollbar in a browser that draws one. `imgs`, from strip_jars, has glass jars by height."""
+    imgs = imgs or {}
+    return (f'<div class="strip pour">{"".join(cube_link(b, i, imgs.get(b["h"])) for i, b in enumerate(blocks))}</div>'
             f'<p class="small muted" style="margin:4px 0 16px">{JAR_KEY}</p>')
 
 
@@ -3003,9 +3004,9 @@ the way it floats in a jar; in the order mined, a column fills from the bottom u
 <div class="legend chainkey">{key}</div></section>'''
 
 
-def index_page(idx, tip, sample=None):
+def index_page(idx, tip, sample=None, strip=None):
     hs = sorted(idx, reverse=True)
-    latest = [idx[h] for h in hs[:14]]
+    latest = [idx[h] for h in hs[:HOME_JARS]]
     d1 = window_blocks(idx, 86400)
     t1 = totals(d1)
     _, ps7, ranked7, honor7, _ = shame_tables(idx, "7d", 7 * 86400, 10)
@@ -3037,7 +3038,7 @@ def index_page(idx, tip, sample=None):
 <a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div>{sample or f'<div class="bigcube">{cube(tb)}</div>'}
 <div class="sh">Block {tb["h"]}</div><div class="muted small">{esc(short_who(tb))} · {tm(tb["t"])}</div>
 <div style="margin:12px 0 6px">{stamp(tb["grade"])}</div><div class="small muted">{tline}</div></a></div>
-{jar_strip(latest[1:])}
+{jar_strip(latest[1:], strip)}
 <h2 style="margin-top:12px">Last 24 hours</h2>
 <div class="tiles"><div class="tile"><div class="v g-raw">{pct(t1["share"], 2)}</div><div class="l">of block space taken by sewage</div></div>
 <div class="tile"><div class="v">{n(t1["sn"])}</div><div class="l">sewage transactions mined</div></div>
@@ -3209,6 +3210,77 @@ def sample_jar(out, b):
             f'<img src="/{rel["dark"]}" width="400" height="360" alt=""></picture></div>')
 
 
+HOME_JARS = 14   # jars on the home page: the latest sample, and the strip under it
+# The strip's glass jars: the 400 x 360 canvas jarimg draws at STRIP_SCALE pixels to its CSS pixel, which makes the jar
+# 112.5 CSS pixels wide in a PNG of twice the pixels, as the SVG jar is 112; of it only STRIP_BOX, (x, y, w, h) in
+# pixels, 172 x 136 CSS pixels: the jar and the glow beside it, with the jar where the SVG jar is in its 128 x 132.
+STRIP_SCALE, STRIP_BOX = 0.95, (18, 50, 344, 272)
+STRIP_GROUND = {"dark": "#0a1316", "light": "#f2f5f3"}   # site.css's --bg, the ground behind the strip
+STRIP_KEEP = 40   # strip jars kept in jar/strip/, highest block first: the 13 shown and hours more, as JAR_KEEP
+
+
+def strip_jars(out, blocks):
+    """The home page strip's jars as glass jars drawn here, as sample_jar draws the latest sample: for each block H
+    jar/strip/H-K-dark.png and jar/strip/H-K-light.png, K a hash of what the drawing takes, and one empty jar,
+    jar/strip/empty-K-*.png, that each full jar rises in over on load (site.css). Jars past the STRIP_KEEP highest
+    blocks go, and an empty jar under an old name. A {height: markup} for jar_strip, or None if a jar cannot be
+    drawn: the strip then has its SVG jars, as before."""
+    view = [JAR_V, STRIP_SCALE, STRIP_BOX, STRIP_GROUND]
+    jobs = {}    # file: the drawing's arguments
+
+    def name(prefix, h, args):
+        key = hashlib.sha256(json.dumps(view + [h, *args]).encode()).hexdigest()[:12]
+        rel = {theme: f"jar/strip/{prefix}-{key}-{theme}.png" for theme in ("dark", "light")}
+        for theme, r in rel.items():
+            jobs[r] = (args, theme, h or 0)
+        return key, rel
+
+    def pic(rel, cls):
+        return (f'<picture class="{cls}"><source srcset="/{rel["light"]}" media="(prefers-color-scheme: light)">'
+                f'<img src="/{rel["dark"]}" width="172" height="136" alt=""></picture>')
+    try:
+        ekey, empty = name("empty", None, (0.0, 0.0, LIQUID["pristine"][0], SLUDGE, LIQUID["pristine"][1]))
+        marks, keep = {}, set()
+        for b in blocks:
+            fill = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)    # as cube() fills it
+            sew = min(fill, (b.get("sw") or 0) / BLOCK_MAX_W)
+            key, rel = name(str(b["h"]), b["h"], (fill, sew, LIQUID["pristine"][0], SLUDGE, LIQUID[b["grade"]][1]))
+            keep.add((str(b["h"]), key))
+            # Where the full jar's rise stops (site.css), the lowest point of its line in CSS pixels from the image's
+            # top: 3 past the liquid surface's back corner, and no lower than 57, past the floor's shadow, the one
+            # other part that differs from the empty jar (up to about 63 for a jar nearly empty). In this view the
+            # jar's front edge runs from 129.5 at the bottom to 59.7 at the top, and a level surface's back corner
+            # is 53.9 above its front one. Above the line the two images are the same.
+            y = min(129.5 - 69.8 * min(fill, 0.998) - 53.9, 60) - 3
+            marks[b["h"]] = f'<span class="jarimg" style="--y:{y:.1f}px">{pic(empty, "e")}{pic(rel, "f")}</span>'
+        from . import jarimg
+        os.makedirs(f"{out}/jar/strip", exist_ok=True)
+        for r, (args, theme, h) in jobs.items():
+            path = f"{out}/{r}"
+            if not os.path.exists(path):
+                W, H, px = jarimg.render(*args, theme, h, scale=STRIP_SCALE, ground=STRIP_GROUND[theme],
+                                         box=STRIP_BOX)
+                with open(path + ".tmp", "wb") as f:
+                    f.write(jarimg.png(W, H, px))
+                os.replace(path + ".tmp", path)
+        drawn = collections.defaultdict(list)
+        for name_ in os.listdir(f"{out}/jar/strip"):
+            m = re.fullmatch(r"(\d+|empty)-([0-9a-f]{12})-(dark|light)\.png", name_)
+            if m:
+                drawn[(m[1], m[2])].append(name_)
+            elif name_.endswith(".png.tmp"):
+                os.remove(f"{out}/jar/strip/{name_}")    # left by a build that stopped while it wrote
+        full = sorted((k for k in drawn if k[0] != "empty"), key=lambda k: (int(k[0]), k[1]), reverse=True)
+        for k in full[STRIP_KEEP:] + [k for k in drawn if k[0] == "empty" and k[1] != ekey]:
+            if k not in keep:
+                for name_ in drawn[k]:
+                    os.remove(f"{out}/jar/strip/{name_}")
+    except Exception:
+        traceback.print_exc()
+        return None
+    return marks
+
+
 def copy_static(out):
     sdir = os.path.join(out, "static")
     os.makedirs(f"{sdir}/fonts", exist_ok=True)
@@ -3284,7 +3356,8 @@ def build(out, heights=None, all_blocks=False, og=True, pages=False):
     except Exception:
         traceback.print_exc()
     write_gz(f"{out}/d/chain.json.gz", chain_data(idx))
-    write(out, "index.html", index_page(idx, tip, sample_jar(out, tip)))
+    strip = strip_jars(out, [idx[h] for h in hs[-HOME_JARS:-1]])    # the jars under the latest sample
+    write(out, "index.html", index_page(idx, tip, sample_jar(out, tip), strip))
     write(out, "blocks/index.html", blocks_page(idx, tip))
     write(out, "shame/index.html", shame_page(idx, tip))
     write(out, "past-defaults/index.html", past_page(idx, tip))

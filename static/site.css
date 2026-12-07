@@ -385,6 +385,29 @@ ul.switches .flag { color: var(--miss); }
 .sample .bigcube.jarimg { position: relative; width: 300px; height: 280px; margin: 6px auto 0; }
 .sample .bigcube.jarimg img { position: absolute; left: -50px; top: -34px; width: 400px; height: 360px; max-width: none; }
 @media (max-width: 860px) { .sample .bigcube.jarimg { width: 260px; height: 250px; } .sample .bigcube.jarimg img { left: -50px; top: -33px; width: 360px; height: 324px; } }
+/* The home page strip's jars as glass jars the build drew (site.strip_jars). Each image is 172 x 136, the jar where the
+   SVG jar is in its 128 x 132 and the glow beside it, so it lies 22px out on each side; clicks go through it to the
+   jar's own link. On load the full jar rises in over the empty one below a V, a level surface's line on the jar's
+   front faces (slope .479 in this view), from just under the jar to --y, past the liquid, as the SVG jars' liquid
+   rises. Above --y the two images are the same; at the end the full jar shows whole and the empty one goes. */
+.cube .jarimg { position: relative; display: block; width: 128px; height: 132px; }
+.cube .jarimg img { position: absolute; left: -22px; top: 0; width: 172px; height: 136px; max-width: none; pointer-events: none; }
+.cube .jarimg .e { display: none; }
+.cube:hover .jarimg { transform: translateY(-3px); transition: transform .15s; }
+@media (prefers-reduced-motion: no-preference) {
+  .strip.pour .jarimg .e { display: block; }
+  .strip.pour .jarimg img { animation: 1.3s cubic-bezier(.22, .8, .3, 1) both; animation-delay: calc(var(--i, 0) * 55ms + 120ms); }
+  .strip.pour .jarimg .e img { animation-name: rise-e; }
+  .strip.pour .jarimg .f img { animation-name: rise-f; }
+}
+@keyframes rise-f {
+  from { clip-path: polygon(0 91px, 50% 132px, 100% 91px, 100% 100%, 0 100%); }
+  99.9% { clip-path: polygon(0 calc(var(--y) - 41px), 50% var(--y), 100% calc(var(--y) - 41px), 100% 100%, 0 100%); }
+  to { clip-path: polygon(0 -100px, 50% -100px, 100% -100px, 100% 100%, 0 100%); } }
+@keyframes rise-e {
+  from { clip-path: polygon(0 0, 100% 0, 100% 91px, 50% 132px, 0 91px); }
+  99.9% { clip-path: polygon(0 0, 100% 0, 100% calc(var(--y) - 41px), 50% var(--y), 0 calc(var(--y) - 41px)); }
+  to { clip-path: polygon(0 0, 100% 0, 100% -100px, 50% -100px, 0 -100px); } }
 
 /* Every block since the fork */
 .chainsec[hidden] { display: none; }

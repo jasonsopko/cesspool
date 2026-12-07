@@ -4,7 +4,8 @@ This is the fragment shader of static/glass.js's jar worked through with numpy, 
 one still moment: the jar at rest, turned the way the page turned it, waves at their resting height. The camera,
 the light, the colors and the constants are the shader's; the bubbles are placed here (see Jar). Rendered at twice
 the size the page shows it (400 x 360 CSS pixels), once for the dark theme and once for the light, since the two
-differ in the edge color, the floor's shadow, the glow under the jar and the ground behind it.
+differ in the edge color, the floor's shadow, the glow under the jar and the ground behind it. site.strip_jars draws
+the home page strip's jars with it too: part of the canvas at a smaller scale, over the page's own ground.
 
 The shader wrote premultiplied color over a transparent canvas, and some of it adds light (C can exceed 1 - T: the
 glass sheen, the glow on the floor), which a browser adds to whatever is behind the canvas. A PNG holds straight
@@ -144,12 +145,17 @@ def face_n(p):
     return n
 
 
-def render(fill, sew, clean, sludge, lid, theme, height, scale=SCALE):
-    """RGBA bytes (straight alpha), CSS_W * scale wide, CSS_H * scale high, top row first."""
+def render(fill, sew, clean, sludge, lid, theme, height, scale=SCALE, ground=None, box=None):
+    """RGBA bytes (straight alpha), CSS_W * scale wide, CSS_H * scale high, top row first. With `box`, (x, y, w, h)
+    in whole pixels of that canvas, only that part of it, w wide and h high. With `ground`, a color, the alpha is
+    set for that ground in place of the theme's (see the end)."""
     J = Jar(fill, sew, clean, sludge, lid, theme, height)
+    if ground:
+        J.ground = rgb(ground)
     W, H = CSS_W * scale, CSS_H * scale
+    x0, y0, BW, BH = box or (0, 0, round(W), round(H))
     px = F(4.3 / H)
-    ys, xs = np.mgrid[0:H, 0:W].astype(F)
+    ys, xs = np.mgrid[y0:y0 + BH, x0:x0 + BW].astype(F)
     fx = (xs + F(0.5) - F(0.5 * W)) * px                   # gl_FragCoord.x, from the left
     fy = ((F(H) - ys - F(0.5)) - F(0.5 * H)) * px          # gl_FragCoord.y, from the bottom
     fx, fy = fx.ravel(), fy.ravel()
@@ -341,7 +347,7 @@ def render(fill, sew, clean, sludge, lid, theme, height, scale=SCALE):
     out = np.empty((N, 4), np.uint8)
     out[:, :3] = np.clip(col * 255 + 0.5, 0, 255).astype(np.uint8)
     out[:, 3] = np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)
-    return W, H, out.reshape(H, W, 4)
+    return BW, BH, out.reshape(BH, BW, 4)
 
 
 def png(W, H, rgba):
