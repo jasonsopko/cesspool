@@ -89,8 +89,9 @@ class Jar:
         self.light = np.array([lx, LIGHT[1] / ll, lz], F)
         self.light2 = np.array([-lx * 0.55, -lz * 0.55], F)
         # Ten bubbles in the clean water, the same for a block every time it is drawn (seeded by its height).
-        # Their radii, 0.05 to 0.085 of the jar's half width, are the size the WebGL jar showed them at: its sphere
-        # test (see render) drew every bubble about 0.07 in radius on the GPU, whatever the radius glass.js gave it.
+        # Their radii, 0.05 to 0.085 of the jar's half width, are larger than glass.js's 0.03 to 0.065 because its
+        # sphere test (see render) drew bubbles larger than their radius in SwiftShader, the WebGL the look was chosen
+        # in. Measured by area there, glass.js's came out 0.066 to 0.086 in radius; these come out 0.046 to 0.079.
         self.bub = np.zeros((10, 4), F)
         clean_top = float(self.blue) - 0.06
         if clean_top + 1 >= 0.25:
@@ -275,8 +276,9 @@ def render(fill, sew, clean, sludge, lid, theme, height, scale=SCALE):
             if b[3] <= 0:
                 continue
             # Where the ray meets the bubble, from the distance between the bubble's center and the ray. The shader
-            # took it as pb * pb - q, two numbers near 64 (the ray starts 8 out) subtracted, and on the GPU that drew
-            # every bubble about 0.07 in radius whatever its own; written this way the GPU draws each at its radius.
+            # takes it as pb * pb - q, two numbers near 64 (the ray starts 8 out) subtracted, and in SwiftShader that
+            # draws a bubble larger than its radius, by more the smaller it is (see Jar). Written this way, the same
+            # shader in SwiftShader draws each bubble at its radius, as this does.
             oc = ro_i - b[:3]
             pb = oc @ rd
             perp = oc - pb[:, None] * rd
