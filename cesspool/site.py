@@ -1400,6 +1400,8 @@ SETTINGS_LINK = '<a href="/check/">Settings that keep them out</a>'
 # on the block records. Fixed, so the files read the same every block. Counted again with Plumb 17's grades
 # (reviews-1128/cesspool-plumb17 facts/): the 631 runs of small outputs in these blocks that Plumb 17 refuses are sewage
 # now, all of them relayed by Knots at 83 and at 42, so sewage and plumb_sewage grow by 631 and nothing else moves.
+# Counted again with Plumb 18's grades (reviews-1208/cesspool-plumb18 logs/facts-compare.txt): every count is the same.
+# The one transaction Plumb 18 grades differently is at block 983791, past these blocks.
 CONF_FACTS = {"lo": 961640, "hi": 976619, "txs": 3569710, "sewage": 109166, "knots_sewage": 25786,
               "knots42_sewage": 107654, "plumb_sewage": 109166, "plumb_only42": 80988,
               "gain": {"swap-memo": 41780, "opreturn-text": 19791, "opreturn-data": 16728, "stacks": 1458,
@@ -1412,6 +1414,7 @@ CONF_FACTS = {"lo": 961640, "hi": 976619, "txs": 3569710, "sewage": 109166, "kno
 # knots42_relays: the sewage Knots relays at datacarriersize=42. mss_*: what maxscriptsize=590 refuses that
 # Knots relays, the rest by the script they match; largest: the biggest script or witness among the
 # transactions not listed as sewage. With Plumb 17's grades knots42_relays grows by the 631 runs CONF_FACTS names.
+# Plumb 18's grades give the same counts (reviews-1208/cesspool-plumb18 logs/facts-compare.txt).
 SIGOP_FACTS = {"value": 51, "fake": 700, "fake_knots": 700, "fake_plumb": 700, "fake_value": 675, "fake_upto55": 21, "fake_over": 4,
                "other": 0, "nearest": 56, "knots42_relays": 1512,
                "mss": 590, "mss_sewage": 0, "mss_other": 552, "mss_babylon": 386, "mss_liquid": 44, "mss_rsk": 22,
@@ -1430,8 +1433,9 @@ LEGIT_FACTS = {"sweeps": 279, "flyover": 5, "liquid": 1}
 # that is not sewage; dust_other: what 0.00005 refuses of that, ln of them Lightning force closes out of the ln_all
 # that file relays, cap of them the transactions the plumb11 regrade moved from sewage to clean (CAP_FACTS; runs
 # of P2WSH outputs at 482 to 546 sat, every one relayed by that file and refused at 0.00005, tools/aggr-changed.py
-# in reviews-1114/cesspool-plumb11) that are still not sewage with Plumb 17's grades, fewer than 105 run outputs each,
-# cap_back the ones Plumb 17 grades sewage again, 105 or more (reviews-1128/cesspool-plumb17 tools/cap-back.py; they
+# in reviews-1114/cesspool-plumb11) that are still not sewage since Plumb 17, fewer than 105 run outputs each,
+# cap_back the ones sewage again since Plumb 17, 105 or more (reviews-1128/cesspool-plumb17 tools/cap-back.py, and the
+# same with Plumb 18's grades, reviews-1208/cesspool-plumb18 logs/cap-back.txt and logs/facts-compare.txt; they
 # move from dust_other to dust_sewage) (dust_other_kinds in the tool's output names the outputs that make the rest dust); fees: what
 # everything this file refuses beyond that file paid, in sats. fake_value: the fake multisig refused at 55, from
 # tools/sigop_facts.py 961640 976619 55, which also finds the one Liquid-layout spend (liquid, under Knots' fee
@@ -1467,8 +1471,8 @@ VANITY_FACTS = {"lo": 961640, "hi": 980974, "changed": 0}
 # grade it changed, from the plumb11 regrade of blocks lo to hi against the plumb10 grade (compare-states.py and
 # tools/cap-attribute.py, reviews-1114/cesspool-plumb11); sewage_to_clean of them were sewage and grade clean now,
 # reveal of those have an output a fake multisig reveal spent by block hi (tools/reveal-check.py).
-# back: of those, the ones Plumb 17 grades sewage again, runs of 105 or more small outputs (reviews-1128/cesspool-plumb17
-# tools/cap-back.py, logs/cap-back.txt)
+# back: of those, the ones sewage again since Plumb 17, runs of 105 or more small outputs (reviews-1128/cesspool-plumb17
+# tools/cap-back.py, logs/cap-back.txt; the same with Plumb 18's grades, reviews-1208/cesspool-plumb18 logs/cap-back.txt)
 CAP_FACTS = {"lo": 961640, "hi": 982017, "changed": 4018, "sewage_to_clean": 4018, "reveal": 3985, "back": 3734}
 
 
