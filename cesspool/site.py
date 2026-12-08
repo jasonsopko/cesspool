@@ -1605,6 +1605,29 @@ def p17_line():
             "transactions it refused already. No other transaction&#39;s verdict, data count or grade changes.")
 
 
+# Plumb 18 (plumb18) narrows -rejectfakeoutputs (filter/rejectfakeoutputs at the plumb18 tag): a transaction laid out as a
+# Lightning commitment (policy.cpp IsLightningCommitmentShape) gets only the curve check and the dust run, and the byte
+# tells judge only outputs of DATA_OUTPUT_TELL_MAX_VALUE (1,000) sat or less. The plumb18 regrade of blocks lo to hi with
+# an engine built from its tag, against the plumb17 grade (tools/engine-ab2.py and tools/records-ab.py,
+# reviews-1208/cesspool-plumb18): changed, the transactions whose record changes; clean, those of them sewage under
+# Plumb 17 and clean now; layout, those laid out as a commitment; burn_h and burn_sat, the block and the value of the one
+# output over 1,000 sat a tell caught (txid 5f69df7c7c98884d305d15291fe1d3c08042cb2b4680e4489894454551b4af7a);
+# block_moves, the blocks whose grade changes.
+P18_FACTS = {"lo": 961640, "hi": 985303, "changed": 1, "clean": 1, "layout": 0, "burn_h": 983791, "burn_sat": 2750000, "block_moves": 0}
+
+
+def p18_line():
+    p = P18_FACTS
+    if p["changed"] != 1 or p["clean"] != 1 or p["layout"]:
+        # the regrade's facts are fixed; this line is written for the one burn they hold
+        raise ValueError("P18_FACTS is not the one burn p18_line describes")
+    return (f"Graded again from block {p['lo']} to {p['hi']}, one transaction&#39;s grade changes: the "
+            f"{p['burn_sat'] / 1e8:g} BTC burn at block <a href=\"/block/{p['burn_h']}/\">{p['burn_h']}</a>, which "
+            "Plumb 17 refused, grades clean"
+            + (", and its block keeps its grade." if not p["block_moves"] else ", and its block changes grade.")
+            + " No other transaction&#39;s verdict, data count or grade changes.")
+
+
 def vanity_line():
     v = VANITY_FACTS
     if not v["changed"]:
@@ -2876,6 +2899,7 @@ def about_page(idx, tip):
 <p>Plumb 15 fixes a bug that Plumb 12, 13 and 14 have: they treat a verified signature as a proven key when a witness script pushes one the size of a key, so its bytes go uncounted. Plumb 15 credits keys only, as Knots does. No filter or default changes. {p15_line()}</p>
 <p>Plumb 16 carries knots#525: the BPUB rule, <code>-rejectbpub</code>, reads BPUB multisigs anywhere in a witness script, not only in a script that is one multisig and nothing else. Knots 29.5.1 does not have it, so the Knots column counts BPUB files as Knots 29.5.1 does. No default changes. {p16_line()}</p>
 <p>Plumb 17 adds two rules. <code>-rejectfakeoutputs</code> (knots#389) now also counts 105 or more P2WSH or P2SH outputs of 900 sat or less each, paid to different scripts, as data, which is how BPUB files are funded. A transaction Plumb refuses for them is sewage, like any other it refuses for data, but cesspool counts no payload in those outputs: the transaction that reveals the file spends them, and its data is counted there. <code>-rejectunprovenkeys</code>, a filter of Plumb&#39;s own, adds up the multisig keys each input&#39;s script leaves unproven past 7 and counts those past 16 in a transaction as data. {p17_line()}</p>
+<p>Plumb 18 narrows <code>-rejectfakeoutputs</code> in two places. A transaction laid out as a Lightning commitment, one input with nLockTime&#39;s top byte 0x20 and that input&#39;s nSequence&#39;s top byte 0x80, gets only the check that a taproot key is on the curve and the {RUN_MAX_VALUE}-sat run: a Lightning node has to get its commitment mined before its HTLCs time out, whatever its channel holds, and a channel can hold hundreds of small HTLCs. And the byte tells, one byte value eight times in a hash or key or a run of six identical bytes, judge only outputs of 1,000 sat or less. They judge a hash by how it looks, so they stay off outputs that carry real value. A data output is burned, so a carrier pays it as little as relay allows. {p18_line()}</p>
 <p>One kind stays sewage on purpose. A <a href="/guide/#liquid-emergency">Liquid-layout emergency spend</a> ({n(tn("liquid-emergency"))}) is very likely Liquid's own recovery, but every Liquid deposit tweaks the federation keys, so the layout cannot prove that the keys Plumb counts are real, and anyone could copy it.</p>
 <p>Protocols with defenders that do not pass have their case in the <a href="/guide/">field guide</a>, next to the reason they fail: inscriptions, Runes, JSON token messages, Stamps, Counterparty, Omni, BIP47 notifications, swap memos, and the tags Babylon, Core DAO and Stacks add. Babylon and Core DAO move real bitcoin to ordinary scripts, and that part passes; the tag beside it is a record for another chain.</p>
 <h2 id="known">How protocols are recognized</h2>
