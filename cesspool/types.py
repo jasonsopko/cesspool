@@ -50,7 +50,7 @@ TYPES = {
     },
     "small-output-run": {
         "name": "Small P2WSH or P2SH run",
-        "what": "105 or more P2WSH or P2SH outputs of 900 sats or less each, paid to different scripts, which Plumb counts as data since Plumb 17. BPUB files are funded this way: the transaction that reveals the file spends these outputs.",
+        "what": "105 or more P2WSH or P2SH outputs of 900 sats or less each, paid to different scripts, which Plumb counts as data since Plumb 17, and since Plumb 18 not in a transaction laid out as a Lightning commitment. BPUB files are funded this way: the transaction that reveals the file spends these outputs.",
         "how": "cesspool counts no payload in these outputs. If a spend of them reveals data, cesspool counts it in the spending transaction. Plumb refuses a transaction with such outputs; Knots counts nothing in them.",
         "staged": True,
         "filter": PLUMB, "option": "-rejectfakeoutputs",
@@ -65,7 +65,7 @@ TYPES = {
     "olga-acme": {
         "name": "ACME in P2WSH",
         "what": "The OLGA framing with the tag changed to `ACME`: a length prefix, then the payload in consecutive P2WSH output hashes.",
-        "how": "Four changed bytes walk past Knots' `stamp:` check, so stock Knots relays it. Plumb's output filter counts the outputs: three or more distinct P2WSH outputs sharing one value of 353 sats or less, or a hash that reads as data along with other outputs of its type and value.",
+        "how": "Four changed bytes walk past Knots' `stamp:` check, so stock Knots relays it. Plumb's output filter counts the outputs: three or more distinct P2WSH outputs sharing one value of 353 sats or less, or a hash that reads as data in an output of 1,000 sats or less, along with other outputs of its type and value.",
         "filter": PLUMB, "option": "-rejectfakeoutputs",
         "prs": [("knots#389", "https://github.com/bitcoinknots/bitcoin/pull/389")],
     },
@@ -78,7 +78,7 @@ TYPES = {
     },
     "p2wsh-data": {
         "name": "Data in P2WSH hashes",
-        "what": "P2WSH outputs Plumb counts as data outside any run of three or more distinct P2WSH outputs at one value of 353 sats or less: an output whose 32-byte hash looks like data, along with other outputs of its type and value, in a transaction without OLGA framing.",
+        "what": "P2WSH outputs Plumb counts as data outside any run of three or more distinct P2WSH outputs at one value of 353 sats or less: an output of 1,000 sats or less whose 32-byte hash looks like data, along with other outputs of its type and value, in a transaction without OLGA framing.",
         "how": "cesspool counts Plumb's bytes for them as payload. Knots counts nothing in them.",
         "filter": PLUMB, "option": "-rejectfakeoutputs",
         "prs": [("knots#389", "https://github.com/bitcoinknots/bitcoin/pull/389")],
@@ -114,7 +114,7 @@ TYPES = {
     "taproot-data": {
         "name": "Data in taproot keys",
         "what": "Taproot output keys Plumb's statistical tests mark as payload.",
-        "how": "Byte runs and repeats that a real key shows about once in ten billion.",
+        "how": "Byte runs and repeats that a real key shows about once in ten billion. Plumb judges a key this way only in an output of 1,000 sats or less: a data output is burned, so a carrier pays it as little as relay allows.",
         "filter": PLUMB, "option": "-rejectfakeoutputs",
         "prs": [("knots#389", "https://github.com/bitcoinknots/bitcoin/pull/389")],
     },
