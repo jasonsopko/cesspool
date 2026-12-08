@@ -174,6 +174,9 @@ def olga_tag(tx):
 P2WSH_RUN_MIN, P2WSH_RUN_MAX_VALUE = 3, 353
 # And since plumb17 (policy.h DATA_OUTPUT_SMALL_RUN, DATA_OUTPUT_SMALL_MAX_VALUE): SMALL_RUN_MIN or more distinct P2WSH or
 # P2SH scripts paid at most SMALL_RUN_MAX_VALUE each, at any values, count as data. BPUB files are funded this way.
+# Since plumb18 not in a transaction laid out as a Lightning commitment (policy.cpp IsLightningCommitmentShape). There
+# plumb-check counts a P2WSH output only in a run at one value of P2WSH_RUN_MAX_VALUE or less, which fake_output names
+# first, and no P2SH output, so in_small_run needs no layout test of its own.
 SMALL_RUN_MIN, SMALL_RUN_MAX_VALUE = 105, 900
 
 

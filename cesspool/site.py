@@ -16,8 +16,8 @@ SITE = "https://cesspool.lol"
 PLUMB_REPO = "https://github.com/plumb-node/plumb"
 PLUMB_RELEASE = "https://github.com/plumb-node/plumb/releases/latest"
 INSTALLER = "https://github.com/jasonsopko/knots-datum-node"
-PLUMB_TAG = "v29.5.1.knots20260508.plumb17"
-PLUMB_NAME = "Plumb 17"
+PLUMB_TAG = "v29.5.1.knots20260508.plumb18"
+PLUMB_NAME = "Plumb 18"
 PLUMB_VERSION = f"{PLUMB_NAME} ({PLUMB_TAG})"  # the release the verdicts come from, as a page names it
 KNOTS_NAME = "Knots 29.5.1"
 DATACARRIER_SIZE = {"knots": 83, "plumb": 42}  # each one's default -datacarriersize; Plumb went back to 42 in plumb7
@@ -1486,7 +1486,7 @@ def cap_line():
         line += (f" {n(c['reveal'])} of them have outputs a fake multisig reveal spent by block {c['hi']}; the data they set up "
                  "is counted in those reveals, which stay sewage.")
     if c.get("back"):
-        line += f" Plumb 17 grades {n(c['back'])} of them sewage again, as runs of 105 or more small outputs (below)."
+        line += f" Since Plumb 17, {n(c['back'])} of them grade sewage again, as runs of 105 or more small outputs (below)."
     return line
 
 
@@ -1800,8 +1800,8 @@ def aggressive_conf():
             f"Lightning force closes. {n(a['cap'])} set up runs of three or more distinct P2WSH outputs of one value from 482 "
             "to 546 sats, fewer than 105 to a transaction: "
             f"cesspool.lol listed them as sewage until Plumb 11, which counts such a run as data only at "
-            f"{RUN_MAX_VALUE} sats or less. Plumb 17 counts 105 or more such outputs as data, so the {n(a['cap_back'])} "
-            f"longer runs are sewage again. A 546-sat P2WSH output is dust from {a['dust_exact']} up. The other "
+            f"{RUN_MAX_VALUE} sats or less. Since Plumb 17, which counts 105 or more such outputs as data, the "
+            f"{n(a['cap_back'])} longer runs are sewage again. A 546-sat P2WSH output is dust from {a['dust_exact']} up. The other "
             f"{n(a['dust_other'] - a['ln'] - a['cap'])} create small outputs, most often 546 sats to a taproot "
             "address or 294 to a P2WPKH one. A wallet that sends through this node has a payment or change output "
             "that small refused the same way."),
