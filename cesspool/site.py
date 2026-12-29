@@ -335,11 +335,23 @@ def totals(blocks):
 
 
 def volume_tile(t, before=None, label=""):
-    """The megabytes tile that sits beside a window's share tile: the bytes of the window's sewage transactions and
-    of all its blocks (totals() `t`), and under them the sewage of the window of the same length before (`before`,
-    its totals()) when there is one. A share moves with how full the blocks are; this does not."""
-    then = f'<div class="s">{mb(before["ssz"])} the {label} before</div>' if before else ""
-    return f'<div class="tile"><div class="v">{mb(t["ssz"])}</div><div class="l">of sewage, in {mb(t["sz"])} of blocks</div>{then}</div>'
+    """The megabytes tile that sits beside a window's share tile: the bytes of the window's sewage transactions, the
+    part they are of the bytes of all its blocks (totals() `t`), and under them the sewage of the window of the same
+    length before (`before`, its totals()) when there is one. The share beside it is by weight, so the two percentages
+    differ; the tile gives its own so that nobody has to divide and wonder. TWO_SHARES says why."""
+    then = f'<div class="s">{mb(before["ssz"])} of sewage the {label} before</div>' if before else ""
+    return f'<div class="tile"><div class="v">{mb(t["ssz"])}</div><div class="l">of sewage, <b>{pct(t["ssz"] / t["sz"] if t["sz"] else 0, 2)} of the bytes</b></div><div class="s">in {mb(t["sz"])} of blocks</div>{then}</div>'
+
+
+# Goes under every row of tiles that holds a share tile and a volume_tile().
+TWO_SHARES = ('<p class="small muted" style="margin:-8px 0 26px">Why two percentages? They measure the same sewage. Bitcoin limits blocks by weight, where a witness '
+              'byte counts a quarter as much as any other byte. Megabytes count every byte the same. '
+              '<a href="/about/#megabytes">Weight and bytes, explained</a></p>')
+
+
+def witness_part(size, weight):
+    """The part of `size` bytes that is witness data, from the weight: weight = 4 x the other bytes + the witness."""
+    return (4 * size - weight) / 3 / size if size else 0
 
 
 def past(b):
@@ -1338,11 +1350,12 @@ def shame_pane(idx, key, label, seconds, min_blocks):
         sm = ('<p class="small muted" style="margin-top:12px">Also mined sewage, with too few blocks to rank: ' +
               ", ".join(f'{pool_link(p["pool"])} ({n(p["sn"])} in {n(p["blocks"])} block{"s" if p["blocks"] != 1 else ""})' for p in small[:30]) + ".</p>")
     return f'''<div class="tabpane{" on" if key == "7d" else ""}" id="w-{key}" data-group="shame">
-<div class="tiles"><div class="tile"><div class="v g-raw">{pct(tot["share"], 2)}</div><div class="l">of all block space was sewage</div>{f'<div class="s">{pct(tot_before["share"], 2)} the {label} before</div>' if earlier else ""}</div>
+<div class="tiles"><div class="tile"><div class="v g-raw">{pct(tot["share"], 2)}</div><div class="l">of all block space was sewage, <b>by weight</b></div>{f'<div class="s">{pct(tot_before["share"], 2)} the {label} before</div>' if earlier else ""}</div>
 {volume_tile(tot, tot_before, label)}
 <div class="tile"><div class="v">{n(tot["sn"])}</div><div class="l">sewage transactions mined</div></div>
 <div class="tile"><div class="v">{btc(tot["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
 <div class="tile"><div class="v">{n(tot["clean"])} <span class="muted" style="font-size:1rem">/ {n(tot["blocks"])}</span></div><div class="l">blocks with no sewage</div></div></div>
+{TWO_SHARES}
 <div class="podium">{"".join(pod) or '<div class="panel">No pool with enough blocks mined sewage in this window.</div>'}</div>
 <h3>Every pool that mined sewage <span class="muted small">(at least {min_blocks} blocks in the window)</span></h3>
 <p class="small muted" style="margin-bottom:8px">Each share is the weight of a pool&#39;s sewage divided by the weight of every block it mined in the window, pristine blocks included. <a href="/about/#pools">How pool grades work</a>.</p>
@@ -2977,7 +2990,7 @@ KNOWN_RULES = [
 
 
 def about_page(idx, tip):
-    st, ks = type_stats(idx), known_stats(idx)
+    st, ks, tall = type_stats(idx), known_stats(idx), totals(idx.values())
     tn = lambda *ts: sum(st.get(t, {}).get("n", 0) for t in ts)
     krows = "".join(f'<tr><td class="wrapc">{esc(KNOWN[k][0])}<div class="small muted">{rule}</div></td><td class="r num">{n(ks.get(k, {}).get("n", 0))}</td>'
                     f'<td class="r num">{n(ks.get(k, {}).get("gray", 0))}</td><td class="r num">{n(ks.get(k, {}).get("sewage", 0))}</td></tr>' for k, rule in KNOWN_RULES)
@@ -2998,7 +3011,9 @@ def about_page(idx, tip):
 <p><b>The jar.</b> A block's jar is filled to the block's weight out of {n(BLOCK_MAX_W)}, the weight limit in force. The brown layer on top is the sewage and the blue under it is everything else, each as deep as it weighs. The surface takes the grade's color.</p>
 <h2 id="megabytes">Megabytes and shares</h2>
 <p>A share is the weight of the sewage divided by the weight of the blocks, so it moves with the blocks as well as with the sewage: the same sewage is a larger share of light blocks than of full ones. The home page, the Hall of Shame and <a href="/monthly/">Month by month</a> give megabytes beside the share for that reason. They are the size of the sewage transactions in bytes, as a node downloads and stores them, 1,000,000 bytes to the megabyte.</p>
-<p>The megabytes of sewage divided by the megabytes of blocks is not the share. Shares go by weight, the unit the block limit counts, and a witness byte weighs a quarter of any other byte. Payload, on the pages that give it, is a third number: the bytes counted as data in those transactions.</p>
+<p>So there are two percentages, and both are right. The share is by weight, the unit the block limit counts: a witness byte counts as 1 and any other byte as 4. On the home page and the Hall of Shame the megabytes have a percentage of their own, by bytes, where every byte counts the same. Month by month gives the share alone: divide its megabytes and you get the percentage by bytes instead.</p>
+<p>Since the fork, sewage is {pct(tall["ssz"] / tall["sz"], 2)} of the bytes and {pct(tall["share"], 2)} of the weight. Witness data makes the difference: it is {pct(witness_part(tall["ssz"], tall["sw"]))} of the bytes of the sewage and {pct(witness_part(tall["sz"] - tall["ssz"], tall["w"] - tall["sw"]))} of the bytes of everything else.</p>
+<p>Payload, on the pages that give it, is a third number: the bytes counted as data in those transactions.</p>
 <h2 id="pools">Pool grades</h2>
 <p>A pool&#39;s grade comes from the share of its block space that is sewage: the weight of the sewage in its blocks divided by the weight of every block it mined, pristine blocks included. A pristine block adds its weight and no sewage. Take a pool with three blocks, two pristine blocks of 200 kWU each and one block of 600 kWU carrying 300 kWU of sewage. Its share is 300 / (200 + 200 + 600) = 30%.</p>
 <p>Blocks count by their weight, not one vote each, so the share says how much of what the pool put on the chain is sewage. One vote each would give the same pool (0% + 0% + 50%) / 3 = 16.7%, and would let a pool lower its number by mining empty blocks, which put nothing on the chain. Counted by weight, an empty block barely moves the share, since it weighs almost nothing.</p>
@@ -3206,11 +3221,12 @@ def tube_rack(blocks):
 
 def tiles_row(t, before=None, label=""):
     """The five figures of a window, as the Hall of Shame counts them."""
-    return f"""<div class="tiles"><div class="tile"><div class="v g-raw">{pct(t["share"], 2)}</div><div class="l">of block space taken by sewage</div></div>
+    return f"""<div class="tiles"><div class="tile"><div class="v g-raw">{pct(t["share"], 2)}</div><div class="l">of block space taken by sewage, <b>by weight</b></div></div>
 {volume_tile(t, before, label)}
 <div class="tile"><div class="v">{n(t["sn"])}</div><div class="l">sewage transactions mined</div></div>
 <div class="tile"><div class="v">{btc(t["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
-<div class="tile"><div class="v">{n(t["clean"])} <span class="of">/ {n(t["blocks"])}</span></div><div class="l">pristine blocks</div><div class="s">{n(t["nodata"])} with not one byte of data</div></div></div>"""
+<div class="tile"><div class="v">{n(t["clean"])} <span class="of">/ {n(t["blocks"])}</span></div><div class="l">pristine blocks</div><div class="s">{n(t["nodata"])} with not one byte of data</div></div></div>
+{TWO_SHARES}"""
 
 
 def index_page(idx, tip, sample=None, strip=None):
@@ -3241,7 +3257,7 @@ def index_page(idx, tip, sample=None, strip=None):
     pr, kr = (tall["psw"] / tall["sw"], tall["ksw"] / tall["sw"]) if tall["sw"] else (0, 0)
     body = f"""<section class="sky" id="now">{waterline(idx)}<div class="wrap"><div class="say">
 <h1><span>Clean blocks carry payments.</span> <span>The rest is <span class="vessel" style="--s:{tall["share"]:.4f}" title="Filled to {pct(tall["share"], 2)}, the share of all block space since the fork that went to it">sewage</span>.</span></h1>
-<p class="lede">Every block since the fork, every transaction, tested with the policy code a Plumb node runs. See what got mined, who mined it, and which filter would have kept it out.</p>
+<p class="lede">Every block since the fork, every <a href="/tx/">transaction</a>, tested with the policy code a Plumb node runs. See what got mined, who mined it, and which filter would have kept it out.</p>
 <form class="jump big" role="search"><input placeholder="Height, txid, address or name" aria-label="Go to a block height or a transaction id, look up an address, or find the blocks of a pool or coinbase tag"><button>Look it up</button></form></div>
 <a class="dip" href="/block/{tb["h"]}/">{sample or f'<div class="bigcube">{cube(tb)}</div>'}
 <div class="slip"><b>Block {tb["h"]}</b><span>{esc(short_who(tb))}</span><span>{tm(tb["t"])}</span>{stamp(tb["grade"])}<span>{tline}</span></div></a></div></section>
