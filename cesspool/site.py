@@ -1,7 +1,7 @@
 """Render cesspool.lol as static files from the block records."""
-import collections, datetime, functools, gzip, hashlib, html, json, math, os, re, shutil, subprocess, tempfile, textwrap, time, traceback
+import bisect, collections, datetime, functools, gzip, hashlib, html, json, math, os, re, shutil, subprocess, tempfile, textwrap, time, traceback
 
-from . import address, api, classify, found, miner, txdetail
+from . import address, api, classify, found, miner, txdetail, watershed
 from .types import TYPES, info, KNOTS, PLUMB, NONE, ALLOWED, NOT_SPAM, KNOWN, DATACARRIER
 
 HOME = os.environ.get("CESSPOOL_HOME", os.path.expanduser("~/.cesspool"))
@@ -591,6 +591,17 @@ def barcell(x, mx, color="var(--sewage)"):
     return f'<span class="barbg"><span class="bar" style="width:{w}px;background:{color}"></span></span>'
 
 
+def outfall(share):
+    """A pipe mouth with its stream, for the podiums: the stream is the pool's block space over the window, and the
+    brown of it, from the left, is the share that was sewage. Decoration beside the figure, so hidden from readers."""
+    x = 108 + 84 * min(1, share)
+    bolts = "".join(f'<circle cx="{150 + 64 * math.cos(math.radians(a)):.1f}" cy="{74 + 64 * math.sin(math.radians(a)):.1f}" r="3.4"/>' for a in range(0, 360, 45))
+    return (f'<svg class="outfall" viewBox="0 0 300 214" aria-hidden="true"><circle class="fl" cx="150" cy="74" r="72"/><g class="bolt">{bolts}</g>'
+            f'<circle class="rim" cx="150" cy="74" r="54"/><circle class="bore" cx="150" cy="74" r="47"/>'
+            f'<path class="cl" d="M108 96 H192 V214 H108 Z"/><path class="br" d="M108 96 H{x:.1f} V214 H108 Z"/>'
+            f'<path class="lip" d="M108 96 A47 47 0 0 0 192 96 Z"/><g class="run"><path d="M122 100V184M139 104V184M158 104V184M177 100V184"/></g></svg>')
+
+
 def plumb_cta(headline="Run Plumb and this stays out of your blocks.", body=None):
     body = body or ("Plumb is Bitcoin Knots with every reviewed spam filter on by default. "
                     f"{PLUMB_NAME} is a drop-in replacement for {KNOTS_NAME}: same binaries, same config file, "
@@ -600,7 +611,7 @@ def plumb_cta(headline="Run Plumb and this stays out of your blocks.", body=None
 <p><a class="btn" href="{PLUMB_RELEASE}">Get Plumb</a><a class="btn ghost" href="/plumb/">What it filters</a></p></div></div>'''
 
 
-def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
+def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=(), mud=None, wide=False):
     og = og or "/og/site.png"
     nav_items = [("blocks", "/blocks/", "Blocks"), ("found", "/found/", "Your Blocks"), ("shame", "/shame/", "Hall of Shame"), ("monthly", "/monthly/", "Monthly"),
                  ("past", "/past-defaults/", "Past the Defaults"),
@@ -612,6 +623,12 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
     # Summary pages reload themselves when a new block lands; block, transaction, Your Blocks, Address Lookup, about and privacy pages do not.
     live = tip and not path.startswith("/block/") and path not in ("/tx/", "/found/", "/address/", "/about/", "/privacy/", "/404")
     body_attr = f' data-tip="{tip["h"]}"' if live else ""
+    # The water of a page: `mud` is the sewage share of what the page is about, and site.css mixes that much sludge
+    # into the page's color. `wide` pages (the home page) lay out their own full-width layers.
+    if mud is not None:
+        body_attr += f' style="--m:{min(1, max(0, mud)):.4f}"'
+    if wide:
+        body_attr += ' class="home"'
     return f'''<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{esc(full_title)}</title>
@@ -624,7 +641,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
 <header class="top"><div class="wrap"><a class="brand" href="/">{LOGO}<span>cesspool<span class="tld">.lol</span></span></a>
 <nav class="main">{navh}</nav><span class="spacer"></span>
 <form class="jump" role="search"><input placeholder="Height, txid, address, name" aria-label="Go to a block height or a transaction id, look up an address, or find the blocks of a pool or coinbase tag"></form></div></header>
-<main class="wrap">{body}</main>
+<main{"" if wide else " class=\"wrap\""}>{body}</main>
 <footer><div class="wrap"><div>Verdicts from the policy code in {PLUMB_VERSION}, run on every transaction.<br>
 {foot_tip}Pool names follow <a href="https://reorg.watch">reorg.watch</a>.</div>
 <div>We never display what spam carries.<br><a href="/about/">How this works</a> · <a href="/privacy/">Privacy</a> · <a href="https://github.com/jasonsopko/cesspool">Source</a></div>
@@ -633,7 +650,7 @@ def page(path, title, body, *, nav="", desc="", og=None, tip=None, scripts=()):
 '''
 
 
-ASSET_V = "49"
+ASSET_V = "50"
 
 
 def write(out, rel, text):
@@ -1106,7 +1123,7 @@ def block_page(rec, s, prev_h, next_h, tip):
     nav = (f'<div class="navpn">{f"<a href=/block/{prev_h}/>&larr; {prev_h}</a>" if prev_h else ""}'
            f'{f"<a href=/block/{next_h}/>{next_h} &rarr;</a>" if next_h else ""}</div>')
     share_text = f"Block {rec['h']}, {by_text(rec)}: {label.lower()}" + (f", {pct(s['share'])} of the block is spam." if s["sn"] else ".")
-    body = f'''<div class="bhead"><div class="t"><div class="kicker">Block {n(rec["h"])} · sample report</div>
+    body = f'''<div class="bhead"><div class="t"><div class="kicker">Sample report</div>
 <h1>Block {rec["h"]}</h1>
 <div class="meta"><span>{by_html(rec)[0].upper() + by_html(rec)[1:]}</span><span>{tm(rec["t"])}</span><span><b class="num">{n(rec["ntx"])}</b> transactions</span>
 <span><b class="num">{pct(rec["w"] / BLOCK_MAX_W)}</b> full</span><span>Fees <b class="num">{btc(total_fees)}</b> BTC</span></div>
@@ -1129,7 +1146,7 @@ def block_page(rec, s, prev_h, next_h, tip):
     body += gray_table(gray)
     og = f"/og/block/{rec['h']}.png" if s["sn"] else None
     desc = f"{by_text(rec)[0].upper() + by_text(rec)[1:]}. " + (f"{pct(s['share'])} of the block is spam: {n(s['sn'])} transactions." if s["sn"] else f"{label}: no sewage.")
-    return page(f"/block/{rec['h']}/", f"Block {rec['h']}: {label}", body, nav="blocks", desc=desc, og=og, tip=tip)
+    return page(f"/block/{rec['h']}/", f"Block {rec['h']}: {label}", body, nav="blocks", desc=desc, og=og, tip=tip, mud=s["share"])
 
 
 # ---------------------------------------------------------------- transaction page
@@ -1293,7 +1310,7 @@ def shame_pane(idx, key, label, seconds, min_blocks):
     then = f"the {label} before"
     pod = []
     for i, p in enumerate(ranked[:3]):
-        pod.append(f'''<div class="panel"><div class="place">{["Worst", "Second", "Third"][i]} · {label}</div>
+        pod.append(f'''<div class="panel">{outfall(p["share"])}<div class="place">{["Worst", "Second", "Third"][i]}, {label}</div>
 <div class="name">{pool_link(p["pool"])}</div><div class="big g-raw">{pct(p["share"])}</div>
 <div class="small muted">of its block space went to sewage. {n(p["sn"])} transactions in {n(p["dirty"])} of {n(p["blocks"])} blocks,
 {btc(p["sf"])} BTC in fees taken for them.</div><div style="margin-top:10px"><span class="letter sm gr-{p["letter"]}">{p["letter"]}</span> <span class="small muted">{LETTER_TEXT[p["letter"]]}</span></div></div>''')
@@ -1346,7 +1363,8 @@ def shame_page(idx, tip):
 <p class="small muted" style="margin-top:22px">Grades: A under 0.05% of block space is sewage, B under 0.25%, C under 1%, D under 4%, F above that. <a href="/about/#pools">How pool grades work</a>.
 {DATUM_NOTE}</p>
 {plumb_cta("Every pool on this page can leave it with one binary swap.")}'''
-    return page("/shame/", "Hall of Shame", body, nav="shame", desc="Pools ranked by how much of their block space went to spam.", og="/og/shame.png", tip=tip)
+    return page("/shame/", "Hall of Shame", body, nav="shame", desc="Pools ranked by how much of their block space went to spam.", og="/og/shame.png", tip=tip,
+                mud=totals(window_blocks(idx, 7 * 86400))["share"], scripts=("pool.js",))
 
 
 # The recommended filter settings for Knots 29.5.1, written out, and Plumb's five on top. Every value is
@@ -2614,7 +2632,8 @@ A marker shows the day a release came out, not when anyone installed it.</p>
 <div class="grid2" style="margin-top:22px">{rel_table("knots", "Knots releases")}{rel_table("plumb", "Plumb releases")}</div>
 {plumb_cta()}'''
     return page("/monthly/", "Month by month", body, nav="monthly",
-                desc="Sewage by month and by week since the fork, as a share of block weight and in megabytes, with the dates Knots and Plumb releases came out.", tip=tip)
+                desc="Sewage by month and by week since the fork, as a share of block weight and in megabytes, with the dates Knots and Plumb releases came out.", tip=tip,
+                mud=totals(window_blocks(idx, None))["share"])
 
 
 def gateway_table(blocks, pool):
@@ -2795,7 +2814,7 @@ The gateway&#39;s node chooses the transactions, normally the miner&#39;s own, s
 {payout_table(allb, base, fstate)}{past_part}{operator}{plumb_cta() if cur["sn"] else ""}'''
     desc = f"Grade {L}. {pct(cur['share'], 2)} of {name}'s block space is spam."
     og = f"/og/pool/{miner.slug(name)}.png"
-    return page(f"/pool/{miner.slug(name)}/", f"{name}: grade {L}", body, nav="shame", desc=desc, og=og, tip=tip), cur, L, p30 is not None
+    return page(f"/pool/{miner.slug(name)}/", f"{name}: grade {L}", body, nav="shame", desc=desc, og=og, tip=tip, mud=cur["share"]), cur, L, p30 is not None
 
 
 def status_chip(t):
@@ -3117,8 +3136,8 @@ CHAIN_COL = 144   # blocks to a column in the home page's chart, passed to glass
 def chain_section(idx, tip):
     counts = collections.Counter(b["grade"] for b in idx.values())
     key = "".join(f'<span><i class="k-{k}"></i>{label} <span class="num">{n(counts[k])}</span></span>' for k, label, _ in GRADES)
-    return f'''<section class="chainsec" hidden><h2>Every block since the fork</h2>
-<p class="muted chainlede">One cell for each of the {n(len(idx))} blocks from {FORK} to {tip["h"]}, {CHAIN_COL} to a column, oldest at the left.
+    return f'''<section class="chainsec" hidden><h3>All {n(len(idx))} blocks</h3>
+<p class="muted chainlede">One cell for each block from {FORK} to {tip["h"]}, {CHAIN_COL} to a column, oldest at the left.
 Blocks came much faster in the weeks after the fork, so September is wide. Settled, each column sorts its blocks by grade with the sewage on top,
 the way it floats in a jar; in the order mined, a column fills from the bottom up. Point at a cell to see its block; the other blocks under the same name light up.</p>
 <div class="chainmode" role="group" aria-label="How the blocks in each column are ordered"><button type="button" data-mode="1" class="on" aria-pressed="true">Settled by grade</button><button type="button" data-mode="0" aria-pressed="false">In the order mined</button></div>
@@ -3126,61 +3145,131 @@ the way it floats in a jar; in the order mined, a column fills from the bottom u
 <div class="legend chainkey">{key}</div></section>'''
 
 
+FLOW_STEP = 6 * 3600   # a point of the home page's waterline every 6 hours
+
+
+def flow(idx):
+    """The home page's waterline: at every FLOW_STEP since the fork, and at the tip, the bytes of all blocks and of the
+    sewage transactions in them over the 24 hours up to it, in tenths of a megabyte. In the first day, when there are
+    fewer hours than that, what there is counts for a day at that rate. Returns the first time, the last, the points."""
+    bs = sorted((b["t"], b["sz"], b["ssz"]) for b in idx.values())
+    ts, t0, t1 = [b[0] for b in bs], bs[0][0], bs[-1][0]
+    at = list(range(t0 + FLOW_STEP, t1, FLOW_STEP)) + [t1]
+    pts = []
+    for t in at:
+        w = bs[bisect.bisect_right(ts, t - 86400):bisect.bisect_right(ts, t)]
+        k = 86400 / min(86400, max(FLOW_STEP, t - t0)) / 1e5
+        pts.append((round(sum(b[1] for b in w) * k), round(sum(b[2] for b in w) * k)))
+    return at, pts
+
+
+def waterline(idx):
+    """The surface of the pool: flow() as an area on the page's own water, the sewage floating on it to the same
+    scale. site.css gives a megabyte its height (--k); the first days run off the top."""
+    at, pts = flow(idx)
+    if len(at) < 2:   # a new copy with a few hours of blocks has no line to draw yet
+        return ""
+    top = max(p[0] for p in pts) / 10
+    span = at[-1] - at[0]
+    x = [1000 * (t - at[0]) / span for t in at]
+    up = "L".join(f"{a:.1f} {top - p[0] / 10:.1f}" for a, p in zip(x, pts))
+    mid = [f"{a:.1f} {top - (p[0] - p[1]) / 10:.1f}" for a, p in zip(x, pts)]
+    peak = max(range(len(pts)), key=lambda i: pts[i][1])
+    months, d = [], datetime.datetime.fromtimestamp(at[0], datetime.timezone.utc)
+    m = next_month(d.replace(day=1, hour=0, minute=0, second=0, microsecond=0))
+    while m.timestamp() < at[-1]:
+        px = 100 * (m.timestamp() - at[0]) / span
+        if 7 < px < 93:
+            months.append(f'<span style="left:{px:.2f}%">{m:%b}</span>')
+        m = next_month(m)
+    when = datetime.datetime.fromtimestamp(at[peak], datetime.timezone.utc)
+    svg = (f'<svg viewBox="0 0 1000 {top:.1f}" preserveAspectRatio="none" style="--top:{top:.1f}" role="img" aria-label="Megabytes of blocks and of sewage mined a day since the fork">'
+           f'<defs><linearGradient id="wl" x1="0" x2="0" gradientUnits="userSpaceOnUse" y1="{top - 60:.1f}" y2="{top:.1f}"><stop class="s1"/><stop class="s2" offset="1"/></linearGradient></defs>'
+           f'<path class="clean" d="M0 {top:.1f}L{"L".join(mid)}L1000 {top:.1f}Z"/><path class="scum" d="M{up}L{"L".join(reversed(mid))}Z"/></svg>')
+    data = " ".join(f"{a},{b}" for a, b in pts)
+    return (f'<div class="surf" data-flow="{data}" data-t0="{at[0]}" data-t1="{at[-1]}" data-step="{FLOW_STEP}">{svg}<canvas aria-hidden="true"></canvas>'
+            f'<div class="flood" style="left:{x[peak] / 10:.2f}%;--v:{pts[peak][0] / 10:.1f}"><b>{pts[peak][1] / 10:.1f} MB</b> of sewage<br>{when:%b} {when.day}</div>'
+            f'<div class="cross" hidden></div><div class="ctip" hidden></div></div>'
+            f'<div class="months"><span class="a">The fork</span>{"".join(months)}<span class="z">Now</span></div>')
+
+
+def tube_rack(blocks):
+    """One tube for each block of the last 24 hours, oldest first, filled as the jars are."""
+    out = []
+    for b in sorted(blocks, key=lambda b: b["h"]):
+        f = min(1.0, (b.get("w") or 0) / BLOCK_MAX_W)
+        label, cls = GRADE[b["grade"]]
+        words = f'Block {b["h"]}, {short_who(b)}: {label.lower()}{", " + pct(b["share"]) + " sewage" if b["sn"] else ""}, {pct(f)} full'
+        out.append(f'<a class="{cls}" href="/block/{b["h"]}/" title="{esc(words)}" aria-label="{esc(words)}" style="--f:{100 * f:.1f};--s:{100 * min(f, (b.get("sw") or 0) / BLOCK_MAX_W):.1f}"></a>')
+    return f'<div class="rack" style="--n:{len(out)}">{"".join(out)}</div>'
+
+
+def tiles_row(t, before=None, label=""):
+    """The five figures of a window, as the Hall of Shame counts them."""
+    return f"""<div class="tiles"><div class="tile"><div class="v g-raw">{pct(t["share"], 2)}</div><div class="l">of block space taken by sewage</div></div>
+{volume_tile(t, before, label)}
+<div class="tile"><div class="v">{n(t["sn"])}</div><div class="l">sewage transactions mined</div></div>
+<div class="tile"><div class="v">{btc(t["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
+<div class="tile"><div class="v">{n(t["clean"])} <span class="of">/ {n(t["blocks"])}</span></div><div class="l">pristine blocks</div><div class="s">{n(t["nodata"])} with not one byte of data</div></div></div>"""
+
+
 def index_page(idx, tip, sample=None, strip=None):
+    """The home page is the pool: the waterline at the top, then down through the last day, the week and everything
+    since the fork, each layer's water mixed with as much sludge as its window's sewage share, to the floor."""
     hs = sorted(idx, reverse=True)
     latest = [idx[h] for h in hs[:HOME_JARS]]
     d1 = window_blocks(idx, 86400)
-    t1 = totals(d1)
+    t1, t7, tall = totals(d1), totals(window_blocks(idx, 7 * 86400)), totals(window_blocks(idx, None))
+    tj = totals(latest)
     _, ps7, ranked7, honor7, _ = shame_tables(idx, "7d", 7 * 86400, 10)
-    tall = totals(window_blocks(idx, None))
     pod = []
     for i, p in enumerate(ranked7[:3]):
-        pod.append(f'''<div class="panel"><div class="place">{["Worst", "Second", "Third"][i]} · 7 days</div><div class="name">{pool_link(p["pool"])}</div>
-<div class="big g-raw">{pct(p["share"])}</div><div class="gauge" aria-hidden="true"><i style="width:{p["share"] * 100:.3f}%"></i></div><div class="small muted">of its block space went to sewage, {n(p["sn"])} transactions.</div></div>''')
+        pod.append(f"""<div class="panel">{outfall(p["share"])}<div class="place">{["Worst", "Second", "Third"][i]}</div><div class="name">{pool_link(p["pool"])}</div>
+<div class="big g-raw">{pct(p["share"])}</div><div class="small muted">of its block space went to sewage, {n(p["sn"])} transactions.</div></div>""")
     wk = sorted([b for b in window_blocks(idx, 7 * 86400) if b["sn"]], key=lambda b: -b["sd"])
     dump = ""
     if wk:
         b = wk[0]
-        dump = f'''<div class="panel" style="display:flex;gap:20px;align-items:center;flex-wrap:wrap"><a class="cube" href="/block/{b["h"]}/">{cube(b)}</a>
-<div style="flex:1;min-width:240px"><div class="kicker">Biggest dump this week</div><h3 style="font-size:1.5rem">Block {b["h"]}, {by_html(b)}</h3>
-<p>{pct(b["share"])} of the block is sewage: {n(b["sn"])} transactions, {size(b["sd"])} of payload{", mostly " + esc(info(b["top"][1])["name"].lower()) if b["top"] else ""}.</p>
-<p><a class="btn ghost" href="/block/{b["h"]}/">Dissect it</a></p></div>{stamp(b["grade"])}</div>'''
-    honor = ", ".join(pool_link(p["pool"]) for p in honor7[:8])
+        dump = f"""<div class="ticket"><a class="cube" href="/block/{b["h"]}/" aria-label="Block {b["h"]}">{cube(b)}</a>
+<div><h3>Biggest dump this week</h3><p class="no">Block {b["h"]}</p><p>{by_html(b)[0].upper() + by_html(b)[1:]}. {pct(b["share"])} of the block is sewage: {n(b["sn"])} transactions, {size(b["sd"])} of payload{", mostly " + esc(info(b["top"][1])["name"]) if b["top"] else ""}.</p>
+<p><a class="btn ghost" href="/block/{b["h"]}/">Dissect it</a></p></div>{stamp(b["grade"])}</div>"""
+    honor = "".join(f"<li>{pool_link(p['pool'])} <span>{plural(p['blocks'], 'block')}</span></li>" for p in honor7[:8])
     tb = latest[0]
-    tl, _ = GRADE[tb["grade"]]
-    # The sample is the glass jar the build drew for it (sample_jar), or the SVG jar when there is none. glass.js
-    # draws its WebGL jar only over a .glass[data-fill] box, and none is written: in Chrome on a desktop the jar lost
-    # its WebGL context, which the tests' software renderer never did.
+    # The sample is the glass jar the build drew for it (sample_jar), or the SVG jar when there is none.
     tline = (f'{pct(tb["share"])} sewage, {n(tb["sn"])} transaction{"s" if tb["sn"] != 1 else ""}.' if tb["sn"]
              else ("Not one byte of data." if not tb["gn"] else f'No sewage. {n(tb["gn"])} small note{"s" if tb["gn"] != 1 else ""}.'))
-    body = f'''<div class="herogrid"><div class="hero"><div class="kicker">Bitcoin water quality, block by block</div>
-<h1><span>Clean blocks carry payments.</span> <span>The rest is sewage.</span></h1>
+    pr, kr = (tall["psw"] / tall["sw"], tall["ksw"] / tall["sw"]) if tall["sw"] else (0, 0)
+    body = f"""<section class="sky" id="now">{waterline(idx)}<div class="wrap"><div class="say">
+<h1><span>Clean blocks carry payments.</span> <span>The rest is <span class="vessel" style="--s:{tall["share"]:.4f}" title="Filled to {pct(tall["share"], 2)}, the share of all block space since the fork that went to it">sewage</span>.</span></h1>
 <p class="lede">Every block since the fork, every transaction, tested with the policy code a Plumb node runs. See what got mined, who mined it, and which filter would have kept it out.</p>
-<p class="lede"><a href="/tx/">Look up any transaction</a> from height {FORK} on, or <a href="/found/">find the blocks you mined</a>.</p></div>
-<a class="sample" href="/block/{tb["h"]}/"><div class="kicker">Latest sample</div>{sample or f'<div class="bigcube">{cube(tb)}</div>'}
-<div class="sh">Block {tb["h"]}</div><div class="muted small">{esc(short_who(tb))} · {tm(tb["t"])}</div>
-<div style="margin:12px 0 6px">{stamp(tb["grade"])}</div><div class="small muted">{tline}</div></a></div>
-{jar_strip(latest[1:], strip)}
-<h2 style="margin-top:12px">Last 24 hours</h2>
-<div class="tiles"><div class="tile"><div class="v g-raw">{pct(t1["share"], 2)}</div><div class="l">of block space taken by sewage</div></div>
-{volume_tile(t1)}
-<div class="tile"><div class="v">{n(t1["sn"])}</div><div class="l">sewage transactions mined</div></div>
-<div class="tile"><div class="v">{btc(t1["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
-<div class="tile"><div class="v">{n(t1["clean"])} <span class="muted" style="font-size:1rem">/ {n(t1["blocks"])}</span></div><div class="l">pristine blocks</div><div class="s">{n(t1["nodata"])} with not one byte of data</div></div></div>
-{chain_section(idx, tip)}
-<h2>Hall of Shame, this week</h2>
+<form class="jump big" role="search"><input placeholder="Height, txid, address or name" aria-label="Go to a block height or a transaction id, look up an address, or find the blocks of a pool or coinbase tag"><button>Look it up</button></form></div>
+<a class="dip" href="/block/{tb["h"]}/">{sample or f'<div class="bigcube">{cube(tb)}</div>'}
+<div class="slip"><b>Block {tb["h"]}</b><span>{esc(short_who(tb))}</span><span>{tm(tb["t"])}</span>{stamp(tb["grade"])}<span>{tline}</span></div></a></div></section>
+<section class="layer l1" style="--m:{tj["share"]:.4f}"><div class="wrap">
+<p class="key">The waterline is the megabytes of blocks mined in a day, from the fork to now. The brown floating on it is the sewage, to the same scale. <a href="/monthly/">Month by month and week by week</a></p>
+<h2>The {HOME_JARS - 1} blocks before {tb["h"]}</h2>{jar_strip(latest[1:], strip)}</div></section>
+<section class="layer l2" id="day" style="--m:{t1["share"]:.4f}"><div class="wrap"><h2>The last 24 hours</h2>
+{tiles_row(t1)}
+{tube_rack(d1)}<p class="small muted">One tube for each of the {n(t1["blocks"])} blocks, oldest at the left, as full as its block. The line on top takes the grade&#39;s color.</p></div></section>
+<section class="layer l3" id="week" style="--m:{t7["share"]:.4f}"><div class="wrap"><h2>The last 7 days, by who mined it</h2>
+<p class="lede">Every pool hears transactions from the same network. What it puts in its blocks is its own choice.</p>
+{watershed.section(list(ps7.values()), esc, pct, lambda name: f"/pool/{miner.slug(name)}/", plural)}
+<h3 class="after">The worst three</h3><p class="lede">Each pipe pours a pool&#39;s block space for the week. The brown in the stream is the share that was sewage.</p>
 <div class="podium">{"".join(pod) or '<div class="panel">Nobody qualified this week.</div>'}</div>
-<p><a href="/shame/">Full rankings, biggest dumps, and the clean water roll &rarr;</a></p>
-{dump}
-<div class="grid2" style="margin-top:22px"><div class="panel"><div class="kicker">Clean water roll, 7 days</div><p style="margin:0">{honor or "Nobody with ten or more blocks went the whole week without sewage."}</p>
-<p class="small muted" style="margin:8px 0 0">Ten or more blocks and not one sewage transaction.</p></div>
-<div class="panel"><div class="kicker">Since the fork</div><p style="margin:0"><b>{size(tall["sd"])}</b> of sewage payload in <b>{n(tall["sn"])}</b> transactions.
-A Plumb node refuses <b>{pct(tall["psw"] / tall["sw"] if tall["sw"] else 0)}</b> of that block space. Stock Knots refuses {pct(tall["ksw"] / tall["sw"] if tall["sw"] else 0)}.</p>
-<p class="small muted" style="margin:8px 0 0"><a href="/guide/">What it is and what refuses it &rarr;</a></p>
-<p class="small muted" style="margin:4px 0 0"><a href="/monthly/">Month by month and week by week, in megabytes too &rarr;</a></p></div></div>
-{plumb_cta()}'''
+<p><a class="btn ghost" href="/shame/">Open the Hall of Shame</a></p>
+<div class="grid2 lead">{dump}<div class="roll"><h3>Clean water roll</h3>{f"<ul>{honor}</ul>" if honor else "<p>Nobody with ten or more blocks went the whole week without sewage.</p>"}
+<p class="small muted">Ten or more blocks this week and not one sewage transaction.</p></div></div></div></section>
+<section class="layer l4" id="fork" style="--m:{tall["share"]:.4f}"><div class="wrap"><h2>Everything since the fork</h2>
+{tiles_row(tall)}
+{chain_section(idx, tip)}
+<div class="sieve"><h3>How much of that a node refuses at its defaults</h3>
+<div><span>{PLUMB_NAME}</span><i><b class="p" style="width:{100 * pr:.2f}%"></b></i><strong>{pct(pr)}</strong></div>
+<div><span>{KNOTS_NAME}</span><i><b style="width:{100 * kr:.2f}%"></b></i><strong>{pct(kr)}</strong></div>
+<p class="small muted">Shares of the weight of all sewage mined, which carried {size(tall["sd"])} of payload. <a href="/guide/">What it is and what refuses it</a></p></div></div></section>
+<section class="floor" id="floor">{plumb_cta()}</section>
+<nav class="depth" aria-label="Depth"><a href="#now">Now</a><a href="#day">24 hours</a><a href="#week">7 days</a><a href="#fork">The fork</a><a href="#floor">The floor</a><i></i></nav>"""
     return page("/", "", body, desc="Every Bitcoin block tested for spam: what got mined, who mined it, and which filter would have kept it out.", og="/og/site.png", tip=tip,
-                scripts=("glass.js",))
+                scripts=("glass.js", "pool.js"), wide=True)
 
 
 def feed(idx):
@@ -3338,7 +3427,7 @@ HOME_JARS = 14   # jars on the home page: the latest sample, and the strip under
 # 112.5 CSS pixels wide in a PNG of twice the pixels, as the SVG jar is 112; of it only STRIP_BOX, (x, y, w, h) in
 # pixels, 172 x 136 CSS pixels: the jar and the glow beside it, with the jar where the SVG jar is in its 128 x 132.
 STRIP_SCALE, STRIP_BOX = 0.95, (18, 50, 344, 272)
-STRIP_GROUND = {"dark": "#0a1316", "light": "#f2f5f3"}   # site.css's --bg, the ground behind the strip
+STRIP_GROUND = {"dark": "#0e4354", "light": "#ade0ec"}   # site.css's --w1, the water behind the strip
 STRIP_KEEP = 40   # strip jars kept in jar/strip/, highest block first: the 13 shown and hours more, as JAR_KEEP
 
 
@@ -3407,7 +3496,7 @@ def strip_jars(out, blocks):
 def copy_static(out):
     sdir = os.path.join(out, "static")
     os.makedirs(f"{sdir}/fonts", exist_ok=True)
-    for name in ("site.css", "site.js", "glass.js", "check.js", "favicon.svg", "beh-discord.png", "plumb-emblem.svg"):
+    for name in ("site.css", "site.js", "glass.js", "pool.js", "archivo.woff2", "Archivo-OFL.txt", "check.js", "favicon.svg", "beh-discord.png", "plumb-emblem.svg"):
         shutil.copy2(os.path.join(SRC, "static", name), f"{sdir}/{name}")
     fonts = os.path.expanduser("~/.local/share/fonts/plumb")
     for name in ("IBMPlexSans.ttf", "IBMPlexMono-Regular.ttf", "IBMPlexMono-Medium.ttf"):

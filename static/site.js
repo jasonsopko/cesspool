@@ -16,8 +16,7 @@
   });
 
   // Header box: a height opens the block, a txid the transaction, an address Address Lookup, anything else Your Blocks.
-  var jump = document.querySelector(".jump");
-  if (jump) {
+  document.querySelectorAll(".jump").forEach(function (jump) {
     var jin = jump.querySelector("input");
     jin.addEventListener("input", function () { jin.setCustomValidity(""); });
     jump.addEventListener("submit", function (e) {
@@ -33,7 +32,7 @@
       jin.setCustomValidity(msg);
       jin.reportValidity();
     });
-  }
+  });
 
   // Tabs: <div class="tabs" data-group="x"><button data-pane="id">
   document.querySelectorAll(".tabs").forEach(function (tabs) {

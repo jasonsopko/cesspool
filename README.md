@@ -30,6 +30,11 @@ out.
   not count yet (fake multisig keys), so a miss shows as a miss.
 - `cesspool/miner.py` names the pool with reorg-watch's own rules.
 - `cesspool/site.py` renders static pages and share images.
+- `cesspool/watershed.py` draws the home page's week: each pool as a basin on a
+  cliff, the cleanest at the top, joined by rivers that stand for the peer
+  network. Who peers with whom is not public, so the rivers are not data.
+- `static/pool.js` moves the water on the home page and the Hall of Shame. With
+  no script the pages show the same figures and still water.
 - `cesspool/found.py` writes the indexes behind Your Blocks (`/found/`): pool
   names, coinbase tags and payout addresses to block heights, as static JSON
   under `/d/` that `site.js` searches in the browser.
@@ -78,4 +83,6 @@ Setup on node1: `deploy/setup.sh`.
 MIT, see `LICENSE`. The pool naming loads `reorg-watch.py` from
 [reorg-watch](https://github.com/jasonsopko/reorg-watch), also MIT.
 `static/beh-discord.png` is the Bitcoin Education Hub's Discord server icon;
-it is not mine and the license does not cover it.
+it is not mine and the license does not cover it. `static/archivo.woff2` is a
+subset of [Archivo](https://github.com/Omnibus-Type/Archivo), under the SIL Open
+Font License in `static/Archivo-OFL.txt`.
