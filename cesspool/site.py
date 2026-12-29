@@ -83,6 +83,15 @@ def size(b):
     return f"{b} B"
 
 
+def mb(b):
+    """Bytes as megabytes of 1,000,000 bytes, the unit every sewage volume is given in: two places under 10 MB, one
+    from there up."""
+    if not b:
+        return "0 MB"
+    x = b / 1e6
+    return f"{x:.2f} MB" if x < 9.995 else f"{x:,.1f} MB"
+
+
 def utc(t):
     return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
@@ -168,6 +177,9 @@ def summarize(rec):
         "w": rec["w"], "fees": rec["fees"], "reward": rec["reward"],
         "sn": rec["sewage"]["n"], "sw": sw, "sf": rec["sewage"]["fee"], "sd": rec["sewage"]["data"],
         "sm": rec["sewage"]["missed"], "gn": rec["gray"]["n"], "gw": rec["gray"]["w"],
+        # bytes as a node stores them: the whole block, and its sewage transactions. Weight discounts witness bytes;
+        # these do not, so megabytes of sewage (mb) come from here and shares from w and sw
+        "sz": rec["size"], "ssz": sum(s["size"] for s in rec["spam"] if s["tier"] == "sewage"),
         "ps": plumb_stops, "psw": plumb_stops_w, "ksw": knots_stops_w, "pk": knots_relays, "rr": by_rule,
         "sbk": dict(sorted(sbk.items())),
         "share": share, "grade": grade(rec["sewage"]["n"], share),
@@ -187,6 +199,7 @@ def kp_flagged(rec):
 
 
 API_ONLY = ("sbk",)  # summary keys only the API reads
+SIZES = ("sz", "ssz")  # summary keys only the summary pages read, which every build writes: no block page, share image or API file
 
 
 def load_index():
@@ -204,8 +217,9 @@ def load_index():
         m = os.path.getmtime(p)
         old = idx.get(h)
         stale = old is None or old.get("_m") != m  # a new or rewritten record always counts as changed
-        # a summary from before "rr" (the sewage Plumb refuses, by rule) or "sbk" (its weight by kind) is made again once
-        if stale or old.get("_g") != GRADE_VERSION or "rr" not in old or "sbk" not in old:
+        # a summary from before "rr" (the sewage Plumb refuses, by rule), "sbk" (its weight by kind) or "ssz" (its size
+        # in bytes) is made again once
+        if stale or old.get("_g") != GRADE_VERSION or "rr" not in old or "sbk" not in old or "ssz" not in old:
             with open(p) as f:
                 rec = json.load(f)
             s = summarize(rec)
@@ -214,8 +228,10 @@ def load_index():
             idx[h] = s
             rewrite = True
             # A regrade touches every stored summary; only the blocks it changes need their pages again.
-            # sbk feeds only the API (api.py compares its own files), so it never counts as a change.
-            if stale or {k: v for k, v in old.items() if k[0] != "_" and k not in API_ONLY} != {k: v for k, v in s.items() if k[0] != "_" and k not in API_ONLY}:
+            # sbk feeds only the API (api.py compares its own files), so it never counts as a change. Nor do the
+            # sizes: no page of the block's own shows them.
+            quiet = API_ONLY + SIZES
+            if stale or {k: v for k, v in old.items() if k[0] != "_" and k not in quiet} != {k: v for k, v in s.items() if k[0] != "_" and k not in quiet}:
                 changed.append(h)
     for h in [h for h in idx if not os.path.exists(f"{BLOCKS}/{h}.json")]:
         del idx[h]
@@ -307,15 +323,23 @@ def before_line(name, now, before, min_blocks, then=""):
 
 def totals(blocks):
     t = {"blocks": len(blocks), "w": 0, "sw": 0, "sn": 0, "sf": 0, "sd": 0, "sm": 0, "fees": 0, "psw": 0, "ksw": 0,
-         "clean": 0, "nodata": 0, "raw": 0, "ntx": 0}
+         "clean": 0, "nodata": 0, "raw": 0, "ntx": 0, "sz": 0, "ssz": 0}
     for b in blocks:
-        for k in ("w", "sw", "sn", "sf", "sd", "sm", "fees", "psw", "ksw", "ntx"):
+        for k in ("w", "sw", "sn", "sf", "sd", "sm", "fees", "psw", "ksw", "ntx", "sz", "ssz"):
             t[k] += b[k]
         t["clean"] += b["sn"] == 0
         t["nodata"] += b["sn"] == 0 and b["gn"] == 0
         t["raw"] += b["grade"] == "raw"
     t["share"] = t["sw"] / t["w"] if t["w"] else 0
     return t
+
+
+def volume_tile(t, before=None, label=""):
+    """The megabytes tile that sits beside a window's share tile: the bytes of the window's sewage transactions and
+    of all its blocks (totals() `t`), and under them the sewage of the window of the same length before (`before`,
+    its totals()) when there is one. A share moves with how full the blocks are; this does not."""
+    then = f'<div class="s">{mb(before["ssz"])} the {label} before</div>' if before else ""
+    return f'<div class="tile"><div class="v">{mb(t["ssz"])}</div><div class="l">of sewage, in {mb(t["sz"])} of blocks</div>{then}</div>'
 
 
 def past(b):
@@ -1265,6 +1289,7 @@ def shame_pane(idx, key, label, seconds, min_blocks):
     # went. Since the fork has none.
     earlier = before_blocks(idx, seconds)
     before = pool_stats(earlier)
+    tot_before = totals(earlier) if earlier else None
     then = f"the {label} before"
     pod = []
     for i, p in enumerate(ranked[:3]):
@@ -1296,7 +1321,8 @@ def shame_pane(idx, key, label, seconds, min_blocks):
         sm = ('<p class="small muted" style="margin-top:12px">Also mined sewage, with too few blocks to rank: ' +
               ", ".join(f'{pool_link(p["pool"])} ({n(p["sn"])} in {n(p["blocks"])} block{"s" if p["blocks"] != 1 else ""})' for p in small[:30]) + ".</p>")
     return f'''<div class="tabpane{" on" if key == "7d" else ""}" id="w-{key}" data-group="shame">
-<div class="tiles"><div class="tile"><div class="v g-raw">{pct(tot["share"], 2)}</div><div class="l">of all block space was sewage</div>{f'<div class="s">{pct(totals(earlier)["share"], 2)} the {label} before</div>' if earlier else ""}</div>
+<div class="tiles"><div class="tile"><div class="v g-raw">{pct(tot["share"], 2)}</div><div class="l">of all block space was sewage</div>{f'<div class="s">{pct(tot_before["share"], 2)} the {label} before</div>' if earlier else ""}</div>
+{volume_tile(tot, tot_before, label)}
 <div class="tile"><div class="v">{n(tot["sn"])}</div><div class="l">sewage transactions mined</div></div>
 <div class="tile"><div class="v">{btc(tot["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
 <div class="tile"><div class="v">{n(tot["clean"])} <span class="muted" style="font-size:1rem">/ {n(tot["blocks"])}</span></div><div class="l">blocks with no sewage</div></div></div>
@@ -2309,7 +2335,10 @@ def month_rows(blocks):
     """One entry per calendar month, by each block's own time in UTC, oldest first: the month's first day, its
     blocks, totals() over them (the share is the one the home page and the Hall of Shame use: the weight of the
     sewage over the weight of every block), the share as the page prints it, and the change from the month before
-    in percentage points, taken from the printed shares so the table adds up as read."""
+    in percentage points, taken from the printed shares so the table adds up as read; and the days of the month the
+    blocks cover, from the first block's time or the month's start to the last block's time or the month's end,
+    which the megabytes a day are taken over."""
+    lo, hi = min(b["t"] for b in blocks), max(b["t"] for b in blocks)
     by = {}
     for b in blocks:
         d = datetime.datetime.fromtimestamp(b["t"], datetime.timezone.utc)
@@ -2319,8 +2348,9 @@ def month_rows(blocks):
         t = totals(bs)
         shown = f"{100 * t['share']:.2f}"
         change = None if not rows else float(shown) - float(rows[-1]["shown"])
-        rows.append({"start": datetime.datetime(y, m, 1, tzinfo=datetime.timezone.utc), "blocks": bs, "t": t,
-                     "shown": shown, "change": change})
+        start = datetime.datetime(y, m, 1, tzinfo=datetime.timezone.utc)
+        days = (min(next_month(start).timestamp(), hi) - max(start.timestamp(), lo)) / 86400
+        rows.append({"start": start, "blocks": bs, "t": t, "shown": shown, "change": change, "days": days})
     return rows
 
 
@@ -2349,14 +2379,26 @@ def centered(x, chars):
     return x - half, x + half, f"left:{100 * x:.3f}%;transform:translateX(-50%)"
 
 
-def month_chart(rows, releases, lo, hi):
-    """Bars for each month's sewage share on a time axis from the first block's time to the last one's, each bar as
-    wide as the part of its month the blocks cover; Knots releases as labeled lines across it, Plumb releases as
-    ticks under it, numbered in groups that sit close together. A release after the last block's time is left off
-    until a block passes it."""
+def volume_top(b):
+    """The scale of a megabytes chart: the first of 1, 2 or 5 times a power of ten, in bytes, that holds b."""
+    return next(m * 10 ** e for e in range(4, 16) for m in (1, 2, 5) if m * 10 ** e >= b)
+
+
+def scale_mb(top):
+    """A megabytes chart's scale (volume_top) as its key names it: whole megabytes from 1 MB up."""
+    return f"{top // 10 ** 6:,} MB" if top >= 10 ** 6 else mb(top)
+
+
+def month_chart(rows, releases, lo, hi, volume=False):
+    """Bars for each month's sewage share, or with `volume` the megabytes of its sewage transactions, on a time axis
+    from the first block's time to the last one's, each bar as wide as the part of its month the blocks cover; Knots
+    releases as labeled lines across it, Plumb releases as ticks under it, numbered in groups that sit close
+    together. A release after the last block's time is left off until a block passes it."""
     span = hi - lo
     x = lambda t: min(1.0, max(0.0, (t - lo) / span))
-    top = next(c for c in CHART_TOPS if c >= max(r["t"]["share"] for r in rows))
+    val = (lambda r: r["t"]["ssz"]) if volume else (lambda r: r["t"]["share"])
+    lab = (lambda r: mb(r["t"]["ssz"])) if volume else (lambda r: r["shown"] + "%")
+    top = volume_top(max(val(r) for r in rows)) if volume else next(c for c in CHART_TOPS if c >= max(val(r) for r in rows))
     bars, months, mrows = [], [], []
     for i, r in enumerate(rows):
         a, b = x(max(r["start"].timestamp(), lo)), x(min(next_month(r["start"]).timestamp(), hi))
@@ -2364,9 +2406,9 @@ def month_chart(rows, releases, lo, hi):
         mid = (a + b) / 2
         vpos = "left:0" if mid < 0.03 else ("right:0" if mid > 0.97 else "left:50%;transform:translateX(-50%)")
         tip = (f'{r["start"]:%B %Y}{", part of the month" if partial else ""}: {plural(len(r["blocks"]), "block")}, '
-               f'{r["shown"]}% sewage')
+               + (f'{mb(r["t"]["ssz"])} of sewage' if volume else f'{r["shown"]}% sewage'))
         bars.append(f'<div class="mo-bar{" part" if partial else ""}" style="left:calc({100 * a:.3f}% + 1px);width:calc({100 * (b - a):.3f}% - 2px);'
-                    f'height:{max(0.75, 100 * r["t"]["share"] / top):.2f}%" title="{tip}"><span class="mo-v" style="{vpos}">{r["shown"]}%</span></div>')
+                    f'height:{max(0.75, 100 * val(r) / top):.2f}%" title="{tip}"><span class="mo-v" style="{vpos}">{lab(r)}</span></div>')
         label = f'{r["start"]:%b}' + (f' {r["start"].year}' if r["start"].month == 1 else "")  # the table names each year
         lo_, hi_, lpos = centered(mid, len(label))
         row = place(lo_, hi_, mrows)
@@ -2401,17 +2443,64 @@ def month_chart(rows, releases, lo, hi):
         lo_, hi_, pos = centered((x(g[0]["t"]) + x(g[-1]["t"])) / 2, len(text))
         row = place(lo_, hi_, prows)
         plabels.append(f'<span class="mo-lab" style="{pos};top:{1.3 * row:.1f}em">{esc(text)}</span>')
-    return (f'<div class="tw"><div class="mo-chart" role="img" aria-label="Sewage share of the block weight mined in each month since the fork, '
+    what = "Megabytes of sewage mined" if volume else "Sewage share of the block weight mined"
+    return (f'<div class="tw"><div class="mo-chart" role="img" aria-label="{what} in each month since the fork, '
             f'with Knots releases as lines and Plumb releases as ticks under the months. The table below has every number.">'
             f'<div class="mo-lane" style="height:{1.3 * max(1, len(krows)):.1f}em">{"".join(klabels)}</div>'
             f'<div class="mo-plot">{"".join(bars)}{"".join(klines)}</div>'
             f'<div class="mo-lane mo-months" style="height:{1.3 * len(mrows):.1f}em">{"".join(months)}</div>'
             f'<div class="mo-lane mo-plumb" style="height:{0.8 + 1.3 * max(1, len(prows)):.1f}em">{"".join(ticks)}'
             f'<div class="mo-pl">{"".join(plabels)}</div></div></div></div>'
-            f'<div class="small faint wk-key"><span><i class="wk-sw"></i>sewage share of the month</span>'
+            f'<div class="small faint wk-key"><span><i class="wk-sw"></i>{"megabytes of sewage in the month" if volume else "sewage share of the month"}</span>'
             f'<span><i class="wk-sw part"></i>part of a month</span><span><i class="mo-sw k"></i>Knots release</span>'
             f'<span><i class="mo-sw p"></i>Plumb release, by number</span>'
-            f'<span>Months by block time, UTC. The scale runs to {pct(top, 0)}.</span></div>'), top
+            f'<span>Months by block time, UTC. The scale runs to {scale_mb(top) if volume else pct(top, 0)}.</span></div>'), top
+
+
+def week_rows(blocks):
+    """One entry for each 7 days since the fork, oldest first, timed back from the last block as weekly_chart() and
+    window_blocks() time them: the last entry is the Hall of Shame's 7-day window and the one before it the window
+    that page compares it with. Each has the time it ends, totals() over its blocks, and whether it is the first.
+    The first starts at the fork, at the oldest block's time, so it is shorter than 7 days."""
+    tip_t = blocks[-1]["t"]
+    by = {}
+    for b in blocks:
+        # block times can run past the tip's; those count in the last 7 days, as in window_blocks
+        by.setdefault(max(0, (tip_t - b["t"]) // WEEK), []).append(b)
+    weeks = max(by) + 1
+    return [{"end": tip_t - i * WEEK, "t": totals(by.get(i, [])), "first": i == weeks - 1} for i in range(weeks - 1, -1, -1)]
+
+
+def week_section(blocks):
+    """Megabytes of sewage for each 7 days since the fork: a column chart, oldest first, and a table, newest first,
+    that puts each 7 days' megabytes beside its share, the two numbers that can move apart."""
+    rows = week_rows(blocks)
+    lo, tip = min(b["t"] for b in blocks), blocks[-1]
+    top = volume_top(max(r["t"]["ssz"] for r in rows))
+    cols, trs = [], []
+    for r in rows:
+        t = r["t"]
+        day = datetime.datetime.fromtimestamp(r["end"], datetime.timezone.utc)
+        span = f'From the fork to {utc(r["end"])}' if r["first"] else f'7 days to {utc(r["end"])}'
+        x = t["ssz"] / 1e6
+        v = "0" if not t["ssz"] else f"{x:.2f}" if x < 9.995 else f"{x:.1f}" if x < 99.95 else f"{x:,.0f}"
+        # the first column is shorter than 7 days, so its bar is paler
+        bar = (f'<div class="wk-bar" style="height:{max(1.5, 100 * t["ssz"] / top):.1f}%{";opacity:.55" if r["first"] else ""}"></div>' if t["ssz"]
+               else '<div class="wk-bar clean"></div>')
+        cols.append(f'<div class="wk" title="{span}: {mb(t["ssz"])} of sewage in {mb(t["sz"])} of blocks, {pct(t["share"], 2)} of the block weight, '
+                    f'{plural(t["blocks"], "block")}."><div class="wk-v">{v}</div><div class="wk-plot">{bar}</div><div class="wk-d">{day:%b} {day.day}</div></div>')
+        short = f'<div class="small faint">from the fork, {(r["end"] - lo) / 86400:.1f} days</div>' if r["first"] else ""
+        trs.append(f'<tr><td><span class="num">{day:%Y-%m-%d}</span>{short}</td><td class="r num">{mb(t["ssz"])}</td>'
+                   f'<td class="r num on-wide">{mb(t["sz"])}</td><td class="r num">{pct(t["share"], 2)}</td>'
+                   f'<td class="r num on-wide">{n(t["blocks"])}</td><td class="r num on-wide">{n(t["sn"])}</td></tr>')
+    at = datetime.datetime.fromtimestamp(tip["t"], datetime.timezone.utc)
+    return f'''<h3 id="weeks" style="margin-top:22px">Week by week, in megabytes</h3>
+<p style="max-width:75ch">The megabytes of sewage mined in each 7 days since the fork. The last column is the 7 days up to block {tip["h"]}, the Hall of Shame&#39;s 7-day window.</p>
+<div class="tw"><div class="wk-chart" role="img" aria-label="Megabytes of sewage mined in each 7 days since the fork, oldest first. The table below has every number.">{"".join(cols)}</div></div>
+<div class="small faint wk-key"><span><i class="wk-sw"></i>megabytes of sewage mined in the 7 days</span>
+<span>7 days to a column, the last ending at block {tip["h"]}. The first column starts at the fork and is shorter than 7 days, so its bar is paler. The scale runs to {scale_mb(top)}.</span></div>
+<div class="tw"><table class="mo-tbl"><tr><th>7 days to</th><th class="r">Sewage</th><th class="r on-wide">All blocks</th><th class="r"><span class="on-wide">Sewage share</span><span class="on-narrow">Share</span></th><th class="r on-wide">Blocks</th><th class="r on-wide">Sewage txs</th></tr>{"".join(reversed(trs))}</table></div>
+<p class="small muted" style="margin-top:8px">Each row ends at {at:%H:%M} UTC on its day, the time of block {tip["h"]}, newest first. The megabytes are sizes in bytes, as a node stores them; the share is by weight, as everywhere on the site. <a href="/about/#megabytes">Megabytes and shares</a>.</p>'''
 
 
 def rule_row(k):
@@ -2469,6 +2558,7 @@ def monthly_page(idx, tip):
     releases = load_releases()
     lo, hi = min(b["t"] for b in blocks), max(b["t"] for b in blocks)
     chart, _ = month_chart(rows, releases, lo, hi)
+    vchart, _ = month_chart(rows, releases, lo, hi, volume=True)
     first, last = datetime.datetime.fromtimestamp(lo, datetime.timezone.utc), datetime.datetime.fromtimestamp(hi, datetime.timezone.utc)
     trs = []
     for i, r in enumerate(rows):
@@ -2488,9 +2578,13 @@ def monthly_page(idx, tip):
             ch = (f'<span class="{"t-up" if r["change"] > 0 else "t-down"}">{"up" if r["change"] > 0 else "down"} {abs(r["change"]):.2f}'
                   f'<span class="on-wide"> points</span></span>')
         ps, pk = sum(b["ps"] for b in r["blocks"]), sum(b["pk"] for b in r["blocks"])
-        counts = f'<div class="small faint on-narrow">{PLUMB_NAME} refuses {n(ps)}, {KNOTS_NAME} relays {n(pk)} of them</div>'
+        # megabytes a day over the days of the month the blocks cover; none for a month that has under a day so far
+        aday = mb(r["t"]["ssz"] / r["days"]) if r["days"] >= 1 else ""
+        counts = (f'<div class="small faint on-narrow">{mb(r["t"]["ssz"])} of sewage{f", {aday} a day" if aday else ""}</div>'
+                  f'<div class="small faint on-narrow">{PLUMB_NAME} refuses {n(ps)}, {KNOTS_NAME} relays {n(pk)} of them</div>')
         trs.append(f'<tr><td><span class="on-wide">{r["start"]:%B %Y}</span><span class="on-narrow">{r["start"]:%b %Y}</span>{covers}{counts}</td>'
                    f'<td class="r num">{r["shown"]}%</td><td class="r">{ch}</td>'
+                   f'<td class="r num on-wide">{mb(r["t"]["ssz"])}</td><td class="r num on-wide">{aday}</td>'
                    f'<td class="r num">{n(len(r["blocks"]))}</td><td class="r num on-wide">{n(r["t"]["sn"])}</td>'
                    f'<td class="r num on-wide">{n(ps)}</td><td class="r num on-wide">{n(pk)}</td></tr>')
     # Every release since the fork is listed, one published after the last block's time too (the chart marks it once a
@@ -2504,20 +2598,23 @@ def monthly_page(idx, tip):
         return (f'<div><h3>{title}</h3><div class="tw"><table><tr><th>Release</th><th>Published on GitHub</th></tr>'
                 f'{rs or none}</table></div></div>')
     body = f'''<div class="hero"><div class="kicker">Month by month</div><h1>Sewage by month</h1>
-<p class="lede">The share of each month&#39;s block weight that is sewage, from the fork at height {FORK} to block {tip["h"]}, with the dates Knots and Plumb releases came out.</p></div>
-{chart}
-<p style="max-width:75ch">Each bar is the weight of the sewage mined that month divided by the weight of every block mined that month.
+<p class="lede">Sewage as a share of each month&#39;s block weight and in megabytes, from the fork at height {FORK} to block {tip["h"]}, with the dates Knots and Plumb releases came out.</p></div>
+<div class="tabs" data-group="mo"><button data-pane="mo-share" class="on">Share of block weight</button><button data-pane="mo-mb">Megabytes</button></div>
+<div class="tabpane on" id="mo-share" data-group="mo">{chart}</div><div class="tabpane" id="mo-mb" data-group="mo">{vchart}</div>
+<p style="max-width:75ch">A share bar is the weight of the sewage mined that month divided by the weight of every block mined that month.
+A megabytes bar is the size of the sewage transactions mined that month. A share moves with how full the blocks are as well as with the sewage, and the megabytes do not, so the two can go opposite ways.
 Every block is graded by today&#39;s rules, the policy code of {PLUMB_NAME}, and the site grades every block since the fork again whenever that changes.
-A release can change a month&#39;s share only through the miners and relay nodes that run it, and this chart cannot tell that apart from a change in how much spam is sent.
+A release can change a month&#39;s numbers only through the miners and relay nodes that run it, and these charts cannot tell that apart from a change in how much spam is sent.
 A marker shows the day a release came out, not when anyone installed it.</p>
 <h3 style="margin-top:22px">Each month</h3>
-<div class="tw"><table class="mo-tbl"><tr><th>Month</th><th class="r"><span class="on-wide">Sewage share</span><span class="on-narrow">Share</span></th><th class="r"><span class="on-wide">Change from the month before</span><span class="on-narrow">Change</span></th><th class="r">Blocks</th><th class="r on-wide">Sewage txs</th><th class="r on-wide">{esc(PLUMB_NAME)} refuses</th><th class="r on-wide">{esc(KNOTS_NAME)} relays of those</th></tr>{"".join(trs)}</table></div>
-<p class="small muted" style="margin-top:8px">The change is in percentage points, the later month&#39;s share less the earlier one&#39;s. {esc(PLUMB_NAME)} refuses and {esc(KNOTS_NAME)} relays count sewage transactions, as in the table below. <a href="/about/">How blocks are graded</a>.</p>
+<div class="tw"><table class="mo-tbl"><tr><th>Month</th><th class="r"><span class="on-wide">Sewage share</span><span class="on-narrow">Share</span></th><th class="r"><span class="on-wide">Change from the month before</span><span class="on-narrow">Change</span></th><th class="r on-wide">Sewage</th><th class="r on-wide">A day</th><th class="r">Blocks</th><th class="r on-wide">Sewage txs</th><th class="r on-wide">{esc(PLUMB_NAME)} refuses</th><th class="r on-wide">{esc(KNOTS_NAME)} relays of those</th></tr>{"".join(trs)}</table></div>
+<p class="small muted" style="margin-top:8px">The change is in percentage points, the later month&#39;s share less the earlier one&#39;s. Sewage is the size of the month&#39;s sewage transactions in megabytes, and A day is that divided by the days of the month the blocks cover. {esc(PLUMB_NAME)} refuses and {esc(KNOTS_NAME)} relays count sewage transactions, as in the table below. <a href="/about/">How blocks are graded</a>.</p>
+{week_section(blocks)}
 {rules_section(blocks)}
 <div class="grid2" style="margin-top:22px">{rel_table("knots", "Knots releases")}{rel_table("plumb", "Plumb releases")}</div>
 {plumb_cta()}'''
     return page("/monthly/", "Month by month", body, nav="monthly",
-                desc="The share of each month's block weight that is sewage since the fork, with the dates Knots and Plumb releases came out.", tip=tip)
+                desc="Sewage by month and by week since the fork, as a share of block weight and in megabytes, with the dates Knots and Plumb releases came out.", tip=tip)
 
 
 def gateway_table(blocks, pool):
@@ -2880,6 +2977,9 @@ def about_page(idx, tip):
 <li>{stamp("raw", True)} sewage over 10%.</li></ul>
 <p>Sewage is any transaction a Plumb node refuses because it carries data, plus known spam shapes that get past Plumb's filters. Those are marked in red as Plumb misses, so the gaps are on the page. The refusals that pass the bar below are not sewage.</p>
 <p><b>The jar.</b> A block's jar is filled to the block's weight out of {n(BLOCK_MAX_W)}, the weight limit in force. The brown layer on top is the sewage and the blue under it is everything else, each as deep as it weighs. The surface takes the grade's color.</p>
+<h2 id="megabytes">Megabytes and shares</h2>
+<p>A share is the weight of the sewage divided by the weight of the blocks, so it moves with the blocks as well as with the sewage: the same sewage is a larger share of light blocks than of full ones. The home page, the Hall of Shame and <a href="/monthly/">Month by month</a> give megabytes beside the share for that reason. They are the size of the sewage transactions in bytes, as a node downloads and stores them, 1,000,000 bytes to the megabyte.</p>
+<p>The megabytes of sewage divided by the megabytes of blocks is not the share. Shares go by weight, the unit the block limit counts, and a witness byte weighs a quarter of any other byte. Payload, on the pages that give it, is a third number: the bytes counted as data in those transactions.</p>
 <h2 id="pools">Pool grades</h2>
 <p>A pool&#39;s grade comes from the share of its block space that is sewage: the weight of the sewage in its blocks divided by the weight of every block it mined, pristine blocks included. A pristine block adds its weight and no sewage. Take a pool with three blocks, two pristine blocks of 200 kWU each and one block of 600 kWU carrying 300 kWU of sewage. Its share is 300 / (200 + 200 + 600) = 30%.</p>
 <p>Blocks count by their weight, not one vote each, so the share says how much of what the pool put on the chain is sewage. One vote each would give the same pool (0% + 0% + 50%) / 3 = 16.7%, and would let a pool lower its number by mining empty blocks, which put nothing on the chain. Counted by weight, an empty block barely moves the share, since it weighs almost nothing.</p>
@@ -3063,6 +3163,7 @@ def index_page(idx, tip, sample=None, strip=None):
 {jar_strip(latest[1:], strip)}
 <h2 style="margin-top:12px">Last 24 hours</h2>
 <div class="tiles"><div class="tile"><div class="v g-raw">{pct(t1["share"], 2)}</div><div class="l">of block space taken by sewage</div></div>
+{volume_tile(t1)}
 <div class="tile"><div class="v">{n(t1["sn"])}</div><div class="l">sewage transactions mined</div></div>
 <div class="tile"><div class="v">{btc(t1["sf"])}</div><div class="l">BTC paid to miners to carry it</div></div>
 <div class="tile"><div class="v">{n(t1["clean"])} <span class="muted" style="font-size:1rem">/ {n(t1["blocks"])}</span></div><div class="l">pristine blocks</div><div class="s">{n(t1["nodata"])} with not one byte of data</div></div></div>
@@ -3076,7 +3177,7 @@ def index_page(idx, tip, sample=None, strip=None):
 <div class="panel"><div class="kicker">Since the fork</div><p style="margin:0"><b>{size(tall["sd"])}</b> of sewage payload in <b>{n(tall["sn"])}</b> transactions.
 A Plumb node refuses <b>{pct(tall["psw"] / tall["sw"] if tall["sw"] else 0)}</b> of that block space. Stock Knots refuses {pct(tall["ksw"] / tall["sw"] if tall["sw"] else 0)}.</p>
 <p class="small muted" style="margin:8px 0 0"><a href="/guide/">What it is and what refuses it &rarr;</a></p>
-<p class="small muted" style="margin:4px 0 0"><a href="/monthly/">Month by month, with release dates &rarr;</a></p></div></div>
+<p class="small muted" style="margin:4px 0 0"><a href="/monthly/">Month by month and week by week, in megabytes too &rarr;</a></p></div></div>
 {plumb_cta()}'''
     return page("/", "", body, desc="Every Bitcoin block tested for spam: what got mined, who mined it, and which filter would have kept it out.", og="/og/site.png", tip=tip,
                 scripts=("glass.js",))
