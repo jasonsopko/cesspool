@@ -7,12 +7,17 @@ under <out>/api/v1/, written from the index on every build; site.py calls publis
   tip.json             {"api": 1, "height", "hash", "grader_version"} of the highest block
 
 A block object's keys, in order: height, hash, time, grade, grade_label, sewage_share, sewage_tx, gray_tx,
-weight, size, sewage_size, sewage_by_kind, sewage_size_by_kind, url, grader_version. sewage_by_kind is {kind id: weight of the block's sewage
+weight, size, sewage_size, sewage_by_kind, sewage_size_by_kind, tx, fees, sewage_fees, pool,
+datum_miner, url, grader_version. sewage_by_kind is {kind id: weight of the block's sewage
 transactions of that kind}, the kinds present only, {} for a block with no sewage. A kind id is the kind's anchor
 in the Field Guide, as in /guide/#runes. A transaction with more than one kind counts under its first, so the
 values add up to the block's sewage weight. unknown is a sewage transaction the guide has no name for.
 size, sewage_size and sewage_size_by_kind are the same three in bytes as a node stores them, where weight counts a
 witness byte as 1 and any other byte as 4: the whole block, its sewage transactions, and those per kind.
+tx counts every transaction, the coinbase too. fees and sewage_fees are in sats. pool is the site's name for the
+pool; datum_miner is true when a DATUM miner built the block through it, which the site charges to "DATUM miners
+via <pool>" and not to the pool. The names come from the block's coinbase and can be corrected later, without a new
+grader_version.
 
 A file is written only when its content changes, through a temporary file and a rename, so a build after
 one new block writes that block's file, its thousand's file and tip.json, and every other file keeps its
@@ -51,6 +56,8 @@ def block(b, labels, version, site):
         o["sewage_by_kind"] = b["sbk"]
     if "szk" in b:
         o["sewage_size_by_kind"] = b["szk"]
+    o["tx"], o["fees"], o["sewage_fees"] = b["ntx"], b["fees"], b["sf"]
+    o["pool"], o["datum_miner"] = b["pool"], bool(b.get("via"))
     o["url"], o["grader_version"] = f"{site}/block/{h}/", version
     return o
 
