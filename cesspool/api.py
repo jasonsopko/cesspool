@@ -16,8 +16,9 @@ size, sewage_size and sewage_size_by_kind are the same three in bytes as a node 
 witness byte as 1 and any other byte as 4: the whole block, its sewage transactions, and those per kind.
 tx counts every transaction, the coinbase too. fees and sewage_fees are in sats. pool is the site's name for the
 pool; datum_miner is true when a DATUM miner built the block through it, which the site charges to "DATUM miners
-via <pool>" and not to the pool. The names come from the block's coinbase and can be corrected later, without a new
-grader_version.
+via <pool>" and not to the pool. Both can change on an old block without a new grader_version: a pool's name when it
+is corrected by hand, and datum_miner, from true to false, when tools/update.py learns that the gateway behind the
+block is the pool's own (apply_port_identities).
 
 A file is written only when its content changes, through a temporary file and a rename, so a build after
 one new block writes that block's file, its thousand's file and tip.json, and every other file keeps its
