@@ -24,13 +24,62 @@ def rw():
     return _load()[0]
 
 
+def paid_addresses(coinbase_tx):
+    return [v["scriptPubKey"]["address"] for v in coinbase_tx["vout"]
+            if v["scriptPubKey"].get("address") and v.get("value", 0) > 0]
+
+
 def identify(coinbase_tx):
     """(pool label, coinbase tag) for a REST coinbase transaction."""
     rw, pools = _load()
     tag = rw.coinbase_tag(coinbase_tx["vin"][0].get("coinbase", ""))
-    addrs = [v["scriptPubKey"]["address"] for v in coinbase_tx["vout"]
-             if v["scriptPubKey"].get("address") and v.get("value", 0) > 0]
-    return pools.identify(addrs, tag), tag
+    addrs = paid_addresses(coinbase_tx)
+    pool = pools.identify(addrs, tag)
+    claimed, gateway_tag = borrowed(coinbase_tx)
+    if claimed and pool not in pools.names_by_addr.get(addrs[0], ()):   # a name on file for the address stands
+        pool = solo_name(gateway_tag, addrs[0])
+    return pool, tag
+
+
+PLAIN_TAG = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,31}")
+
+
+def borrowed(coinbase_tx):
+    """(pool, gateway tag) when a solo miner's coinbase carries the name of a pool that had no part in
+    the block, else ("", "").
+
+    A gateway writes the first tag its pool sent only while that pool is connected. Standalone, it writes
+    the one in its owner's config. So the name is borrowed when all of these hold: a standalone gateway
+    built the block, its first tag holds a listed tag of a pool or marketplace in the survey, its one paid
+    output is not an address on file for that pool, and its second tag is set and is not that pool's own
+    name. Without a second tag, or with the pool's name there too (CONVOYMining/CONVOYMining), the block
+    could be the pool's own gateway paying an address the list lacks, so it is left alone. This says
+    nothing about why the name is there: it can be a setting left over from mining on the pool."""
+    rw, pools = _load()
+    addrs = paid_addresses(coinbase_tx)
+    if len(addrs) != 1:
+        return "", ""
+    sig = bytes.fromhex(coinbase_tx["vin"][0].get("coinbase", ""))
+    vouts = [(round(v.get("value", 0) * 1e8), bytes.fromhex(v["scriptPubKey"]["hex"])) for v in coinbase_tx["vout"]]
+    cls, primary, secondary = rw.classify_coinbase(sig, vouts)
+    primary, secondary = (x.encode("latin1").decode("utf-8", "replace").strip() for x in (primary, secondary))
+    if cls != "G" or not secondary:
+        return "", ""
+    pool = next((n for t, n in pools.tags if t in primary and survey_kinds().get(n) in ("pool", "marketplace")), "")
+    if not pool or pool in pools.names_by_addr.get(addrs[0], ()) or names_pool(secondary, pool, pools):
+        return "", ""
+    return pool, secondary
+
+
+def solo_name(tag, addr):
+    """A name for the miner behind a borrowed pool name: the gateway's own tag. Anyone can write any tag and
+    this one becomes a name on the site, so one with unusual characters, the gateway's default, or a name
+    already on the pools list gives "Solo <start of the address>", as the list names a miner without a tag."""
+    _, pools = _load()
+    taken = {slug(x) for t, n in pools.tags for x in (t, n)} | {slug(n) for ns in pools.names_by_addr.values() for n in ns}
+    if PLAIN_TAG.fullmatch(tag) and slug(tag) not in taken and not re.match(r"(datum|solo|unknown)\b", tag, re.I):
+        return tag
+    return "Solo " + addr[:8]
 
 
 def builder(coinbase_tx, pool):
@@ -38,7 +87,8 @@ def builder(coinbase_tx, pool):
     layout the DATUM gateway writes. D: a gateway with a DATUM pool upstream, so the gateway's node
     chose the transactions, normally the miner's own. G: a gateway running standalone, so the payout
     owner's node built it. O: other software, such as a pool's own stratum server. The miner tag is
-    the gateway's second coinbase tag, empty when its owner set none. via is true for a D block charged
+    the gateway's second coinbase tag, empty when its owner set none; a G block has one only when
+    borrowed() finds a pool's name on it. via is true for a D block charged
     to the DATUM miners of the pool it is named for: the name is a pool or marketplace in reorg-watch's
     pool survey, or, for a name the survey does not cover, the pool the block's first tag names. A D block
     whose name the survey calls an individual or a category, or that another pool's tag names, keeps
@@ -52,7 +102,7 @@ def builder(coinbase_tx, pool):
     vouts = [(round(v.get("value", 0) * 1e8), bytes.fromhex(v["scriptPubKey"]["hex"])) for v in coinbase_tx["vout"]]
     cls, primary, secondary = rw.classify_coinbase(sig, vouts)
     if cls != "D":
-        return cls, "", False, ""
+        return cls, borrowed(coinbase_tx)[1], False, ""
     # classify_coinbase reads the tags as latin1; gateways write UTF-8
     primary, secondary = (x.encode("latin1").decode("utf-8", "replace") for x in (primary, secondary))
     pushes = rw.script_pushes(sig)

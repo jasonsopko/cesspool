@@ -185,7 +185,7 @@ def summarize(rec):
         "ps": plumb_stops, "psw": plumb_stops_w, "ksw": knots_stops_w, "pk": knots_relays, "rr": by_rule,
         "sbk": dict(sorted(sbk.items())), "szk": dict(sorted(szk.items())),
         "share": share, "grade": grade(rec["sewage"]["n"], share),
-        "ty": ty, "top": top, "bld": rec.get("bld", ""), "dtag": rec.get("dtag", ""), "via": rec.get("via", False),
+        "ty": ty, "top": top, "bld": rec.get("bld", ""), "dtag": rec.get("dtag", ""), "via": rec.get("via", False), "claims": rec.get("claims", ""),
         "own": rec.get("own", ""),
         "kp": rec.get("kp", {}), "kpf": kp_flagged(rec),
     }
@@ -417,24 +417,35 @@ def own_text(b):
     return {"port": "built by its public stratum port", "tag": "built by its own gateway"}.get(b.get("own") or "", "")
 
 
+def solo_text(b):
+    """For a solo block whose coinbase carries the name of a pool that had no part in it (miner.borrowed)."""
+    return f'solo, not on {b["claims"]}' if b.get("claims") else ""
+
+
 def by_html(b):
     """'mined by X', or 'built by a DATUM miner via X' when a DATUM gateway with the pool upstream built the template."""
     if who(b) != b["pool"]:
         return f'built by <a href="/pool/{miner.slug(who(b))}/">a DATUM miner</a> via {pool_link(b["pool"])}'
-    o = own_text(b)
+    o = own_text(b) or esc(solo_text(b))
     return f'mined by {pool_link(b["pool"])}' + (f", {o}" if o else "")
 
 
 def by_text(b):
     if who(b) != b["pool"]:
         return f'built by a DATUM miner via {b["pool"]}'
-    o = own_text(b)
+    o = own_text(b) or solo_text(b)
     return f'mined by {b["pool"]}' + (f", {o}" if o else "")
 
 
 def dtm_line(rec):
     """For a block a DATUM gateway built: who chose its contents, and where the site counts it."""
     if who(rec) == rec["pool"]:
+        if rec.get("claims"):
+            c = pool_link(rec["claims"])
+            return (f'<p style="margin-top:10px;max-width:70ch"><b style="color:var(--miss)">Carries {esc(rec["claims"])}&#39;s name, not mined on {esc(rec["claims"])}.</b> '
+                    f'The coinbase text is "{esc(rec["tag"])}", but the coinbase is laid out the way a DATUM gateway with no pool connected writes it, '
+                    f'and the whole {btc(rec["reward"])} BTC went to one address that is not on file for {c}. '
+                    f'With no pool connected, the gateway&#39;s owner writes that text and picks the transactions. This block counts toward {pool_link(rec["pool"])}, not {esc(rec["claims"])}.</p>')
         if not rec.get("own"):
             return ""
         if rec["own"] == "port":
@@ -452,6 +463,7 @@ def dtm_line(rec):
 
 DATUM_NOTE = ("A block whose template came from a DATUM gateway with the pool upstream is listed under DATUM miners via that pool, "
               "apart from the pool's own blocks, because the gateway's node chose what went in, normally the miner's own. "
+              "A block from a gateway with no pool connected, paying one address that is not on file for the pool its first tag names, counts toward the miner and not that pool. "
               "A block whose name is not a pool's, such as a miner known by payout address or tag, keeps that name. "
               "A pool that serves a stratum port through its own gateway looks the same from the chain, so such a block counts toward the pool "
               "only when the site knows the gateway is the pool's: reorg.watch keeps a client on every public stratum port and saw the port hand "
@@ -2707,6 +2719,20 @@ def payout_table(blocks, pool, fstate):
             f'<th>Last block</th><th></th></tr>{rows}</table></div>')
 
 
+def claims_line(blocks, name):
+    """On the page of a pool, or of the miner, the solo blocks that carry the pool's name (miner.borrowed)."""
+    if not blocks:
+        return ""
+    one = len(blocks) == 1
+    of_pool = blocks[0]["claims"] == name
+    links = ", ".join(f'<a href="/block/{b["h"]}/">{b["h"]}</a> ({pool_link(b["pool"] if of_pool else b["claims"])})'
+                      for b in sorted(blocks, key=lambda b: -b["h"])[:20])
+    what = (f'{plural(len(blocks), "solo block")} {"carries" if one else "carry"} {esc(name)}&#39;s name but {"was" if one else "were"} not mined on {esc(name)}'
+            if of_pool else f'{plural(len(blocks), "block")} here {"carries" if one else "carry"} the name of a pool {"it was" if one else "they were"} not mined on')
+    more = f" and {n(len(blocks) - 20)} more" if len(blocks) > 20 else ""
+    return f'<p style="margin-top:12px;max-width:70ch"><b style="color:var(--miss)">{what}:</b> {links}{more}.</p>'
+
+
 def pool_page(idx, name, tip, fstate):
     everything = window_blocks(idx, None)
     allb = [b for b in everything if who(b) == name]
@@ -2815,6 +2841,7 @@ The gateway&#39;s node chooses the transactions, normally the miner&#39;s own, s
 <p>A Plumb node building your templates would have refused {plumb_part} of that block space.{" The rest gets past Plumb's filters." if cur["psw"] < cur["sw"] else ""}</p></div>'''
     else:
         operator = f'''<div class="panel" style="margin-top:22px"><h3>Clean record</h3><p>{f"No block a DATUM miner built through {esc(base)} carried" if dtm else f"{esc(name)} has not mined"} a single sewage transaction {"in the last 30 days" if p30 else "since the fork"}. That is what this page is for.</p></div>'''
+    intro += claims_line([b for b in everything if b.get("claims") and name in (b["claims"], b["pool"])], name)
     body = f'''<div class="bhead"><div class="t"><div class="kicker">Inspection report</div><h1>{esc(name)}</h1>
 <div class="meta"><span><b class="num">{n(pall["blocks"])}</b> blocks since the fork</span><span>last block <a href="/block/{recent[0]["h"]}/">{recent[0]["h"]}</a> {tm(recent[0]["t"])}</span></div>
 {intro}<p style="margin-top:12px"><button class="copy" data-copy="{esc(name)}: grade {L} at cesspool.lol. {pct(cur["share"], 2)} of its block space is spam. {SITE}/pool/{miner.slug(name)}/">Copy share link</button></p></div>

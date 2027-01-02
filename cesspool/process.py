@@ -107,7 +107,7 @@ def process_block(b, rows):
     gray = [s for s in spam if s["tier"] == "gray"]
     return txd, {
         "h": b["height"], "hash": b["hash"], "prev": b.get("previousblockhash"), "t": b["time"],
-        "pool": pool, "tag": tag, "bld": bld, "dtag": dtag, "via": via, "own": own, "ntx": len(txs), "w": b["weight"],
+        "pool": pool, "tag": tag, "bld": bld, "dtag": dtag, "via": via, "own": own, "claims": miner.borrowed(cb)[0], "ntx": len(txs), "w": b["weight"],
         "size": b["size"], "reward": reward, "fees": total_fee, "txw": total_w,
         "sewage": {"n": len(sewage), "w": sum(s["w"] for s in sewage), "fee": sum(s["fee"] for s in sewage),
                    "data": sum(s["data"] for s in sewage), "missed": sum(1 for s in sewage if s["missed"])},
@@ -122,8 +122,10 @@ def reread_builder(h, rec):
     True when it did."""
     cb = load_raw(h)["tx"][0]
     bld, dtag, via, own = miner.builder(cb, rec["pool"])
-    if (rec.get("bld"), rec.get("dtag"), rec.get("via"), rec.get("own", "")) == (bld, dtag, via, own):
+    claims = miner.borrowed(cb)[0]
+    if (rec.get("bld"), rec.get("dtag"), rec.get("via"), rec.get("own", ""), rec.get("claims", "")) == (bld, dtag, via, own, claims):
         return False
+    rec["claims"] = claims
     rec["bld"], rec["dtag"], rec["via"], rec["own"] = bld, dtag, via, own
     tp = f"{TXD}/{h}.json"
     if os.path.exists(tp):
